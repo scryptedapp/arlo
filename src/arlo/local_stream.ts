@@ -168,11 +168,12 @@ export class ArloLocalStreamProxy {
             msg.setHeader('Nonce', String(this.nonce));
         }
         const local = `localhost:${this.listenerPort}`;
+        const host = this.basestation.hostName ?? this.basestation.ip;
         if (msg.firstLine.includes('rtsp://'))
-            msg.firstLine = msg.firstLine.replaceAll(local, this.basestation.hostName);
+            msg.firstLine = msg.firstLine.replaceAll(local, host);
         for (const [key, value] of [...msg.headers]) {
             if (value.includes('rtsp://'))
-                msg.setHeader(key, value.replaceAll(local, this.basestation.hostName));
+                msg.setHeader(key, value.replaceAll(local, host));
         }
     }
 
@@ -185,12 +186,12 @@ export class ArloLocalStreamProxy {
             else
                 this.nonce = parsed;
         }
-        const local = `localhost:${this.listenerPort}`;
+        const local = `rtsp://localhost:${this.listenerPort}`;
         if (msg.firstLine.includes('rtsp://'))
-            msg.firstLine = msg.firstLine.replaceAll(this.basestation.hostName, local);
+            msg.firstLine = msg.firstLine.replace(/rtsp:\/\/[^/\s]+/g, local);
         for (const [key, value] of [...msg.headers]) {
             if (value.includes('rtsp://'))
-                msg.setHeader(key, value.replaceAll(this.basestation.hostName, local));
+                msg.setHeader(key, value.replace(/rtsp:\/\/[^/\s]+/g, local));
         }
     }
 
