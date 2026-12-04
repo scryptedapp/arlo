@@ -201,6 +201,7 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
     private loadedDevices = new Map<string, ArloDeviceBase>();
     setupInProgress = false;
     fullResetNeeded = false;
+    private sessionRefreshing = false;
     private loginFailure?: 'temporary' | 'final';
     private loginRetries = 0;
     private eventStreamRestartPending = false;
@@ -702,6 +703,7 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
             const wait = Math.min(interval, hardInterval - elapsed);
             await sleep(wait, signal);
             elapsed += wait;
+            this.sessionRefreshing = true;
             try {
                 if (elapsed >= hardInterval) {
                     this.logger.debug('Hard MFA refresh interval reached, refreshing Arlo login.');
@@ -744,6 +746,9 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
                 else {
                     this.logger.error('Session refresh failed; trying again at the next refresh:', e);
                 }
+            }
+            finally {
+                this.sessionRefreshing = false;
             }
         }
     }
@@ -961,6 +966,10 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
         await this.restartLock.run(async () => {
             if (scope === 'refresh_login_loop') {
                 await this.periodicLock.run(async () => {
+                    if (this.sessionRefreshing) {
+                        this.logger.debug('A session refresh is under way; the next one uses the new settings.');
+                        return;
+                    }
                     await this.taskManager.cancelAndAwaitByTag('refresh', this);
                     if (this.arlo?.loggedIn)
                         this.taskManager.createTask(refreshSignal => this.refreshLoginLoop(refreshSignal), { tag: 'refresh', owner: this });
@@ -1053,6 +1062,7 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
             case 'event_stream_refresh_interval':
                 await this.storageSettings.putSetting(key, value);
                 this.arlo?.eventStream?.setRefreshInterval(this.eventStreamRefreshInterval);
+                this.requestRestart('refresh_login_loop');
                 break;
             case 'imap_mfa_host':
             case 'imap_mfa_port':
