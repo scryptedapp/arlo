@@ -186,6 +186,15 @@ export class ArloLocalStreamProxy {
             else
                 this.nonce = parsed;
         }
+        if (!this.basestation.hostName) {
+            const host = [msg.firstLine, ...msg.headers.map(([, value]) => value)]
+                .map(value => value.match(/rtsp:\/\/([^/\s:[\]]+)/)?.[1])
+                .find(host => host && !net.isIP(host));
+            if (host) {
+                this.logger.info(`The basestation named itself ${host}; saving it as its Hostname.`);
+                this.basestation.storage.setItem('host_name', host);
+            }
+        }
         const local = `rtsp://localhost:${this.listenerPort}`;
         if (msg.firstLine.includes('rtsp://'))
             msg.firstLine = msg.firstLine.replace(/rtsp:\/\/[^/\s]+/g, local);
