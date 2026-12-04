@@ -3,6 +3,7 @@
    "version": "0.13.0",
    "description": "Arlo Plugin for Scrypted",
    "license": "Apache-2.0",
+   "type": "module",
    "repository": {
       "type": "git",
       "url": "git+https://github.com/scryptedapp/arlo.git"
@@ -31,7 +32,7 @@
       "scrypted-deploy-debug": "scrypted-deploy-debug",
       "scrypted-debug": "scrypted-debug",
       "scrypted-deploy": "scrypted-deploy",
-      "update-impers": "npm install impers@latest && npm install koffi@latest --save-optional --save-exact && node scripts/impers.mjs"
+      "update-impers": "npm install impers@latest koffi@latest --save-optional --save-exact && node scripts/impers.mjs"
    },
    "scrypted": {
       "name": "Arlo Camera Plugin",
@@ -44,30 +45,27 @@
          "@scrypted/prebuffer-mixin",
          "@scrypted/snapshot",
          "@scrypted/webrtc"
-      ]
+      ],
+      "rollup": true
    },
    "dependencies": {
-      "imapflow": "^2.12.1",
-      "impers": "^0.1.3",
-      "mqtt": "^5.16.1",
+      "imapflow": "^2.12.2",
+      "mqtt": "^5.17.0",
       "multicast-dns": "^7.2.5",
-      "ws": "^8.23.0"
+      "ws": "^8.23.1"
    },
    "devDependencies": {
-      "@scrypted/sdk": "^0.5.61",
+      "@scrypted/sdk": "^0.5.66",
       "@types/multicast-dns": "^7.2.4",
-      "@types/node": "^22.19.0",
-      "@types/ws": "^8.18.2",
-      "terser-webpack-plugin": "^5.6.1"
+      "@types/node": "^22.20.7",
+      "@types/ws": "^8.18.2"
    },
    "allowScripts": {
       "fsevents": false,
       "koffi": false
    },
-   "overrides": {
-      "webpack": "5.108.4"
-   },
    "optionalDependencies": {
-      "koffi": "3.3.7"
+      "impers": "0.1.3",
+      "koffi": "3.4.0"
    }
 }

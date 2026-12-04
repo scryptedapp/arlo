@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { extraDebug, Logger } from '../logging';
 import type { ArloProvider } from '../provider';
@@ -23,6 +24,11 @@ const NOT_LOADED = 'libcurl-impersonate is not loaded, so the plugin sends no re
     + 'On its first start the plugin downloads it from GitHub (api.github.com and its release downloads); '
     + 'once the Scrypted server can reach them, restart the plugin.';
 
+function importImpers(file?: string): Promise<any> {
+    const main = require.resolve('impers');
+    return import(pathToFileURL(file ? path.join(path.dirname(main), file) : main).href);
+}
+
 function impersCacheDir(): string | undefined {
     const volume = process.env.SCRYPTED_PLUGIN_VOLUME;
     return volume && path.join(volume, 'impers-cache');
@@ -33,7 +39,7 @@ export function loadImpers(): Promise<Impers> {
         const dir = impersCacheDir();
         if (dir)
             process.env.IMPER_CACHE_DIR = dir;
-        impersLoad = checkDownloadedLibrary().then(() => import('impers'));
+        impersLoad = checkDownloadedLibrary().then(() => importImpers());
     }
     return impersLoad;
 }
@@ -42,7 +48,7 @@ async function checkDownloadedLibrary(): Promise<void> {
     const dir = impersCacheDir();
     if (!dir)
         return;
-    const { LIBCURL_IMPERSONATE_VERSION: release, resolveLibrary } = await import('impers-loader');
+    const { LIBCURL_IMPERSONATE_VERSION: release, resolveLibrary } = await importImpers('ffi/loader.js');
     const library = await resolveLibrary();
     const relative = path.relative(dir, library.path);
     if (!library.isImpersonate || relative.startsWith('..') || path.isAbsolute(relative))

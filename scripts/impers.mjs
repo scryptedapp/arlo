@@ -49,14 +49,23 @@ if (mode === '--target') {
 
 const { LIBCURL_IMPERSONATE_VERSION: release } = await import(loaderUrl);
 
-if (mode === '--check') {
-    let dir = path.dirname(require.resolve('koffi', { paths: [path.dirname(require.resolve('impers'))] }));
+function installedVersion(name, from) {
+    let dir = path.dirname(require.resolve(name, from && { paths: [from] }));
     while (!fs.existsSync(path.join(dir, 'package.json')))
         dir = path.dirname(dir);
-    const used = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version;
-    const pinned = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).optionalDependencies?.koffi;
-    if (pinned !== used)
-        throw new Error(`impers uses koffi ${used} here, but package.json pins ${pinned ?? 'none'} under optionalDependencies, which Scrypted installs; pin the koffi impers needs.`);
+    return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version;
+}
+
+if (mode === '--check') {
+    const pinned = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).optionalDependencies ?? {};
+    const used = {
+        impers: installedVersion('impers'),
+        koffi: installedVersion('koffi', path.dirname(require.resolve('impers'))),
+    };
+    for (const [name, version] of Object.entries(used)) {
+        if (pinned[name] !== version)
+            throw new Error(`impers uses ${name} ${version} here, but package.json pins ${pinned[name] ?? 'none'} under optionalDependencies, which Scrypted installs; pin ${name} ${version}.`);
+    }
     let recorded;
     try {
         recorded = JSON.parse(fs.readFileSync(output, 'utf8')).release;
