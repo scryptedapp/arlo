@@ -36,9 +36,9 @@ export class ArloBasestation extends ArloDeviceBase implements DeviceProvider, S
                 + 'This will be used for cameras that support local streaming. '
                 + 'Note that the basestation must be in the same network as Scrypted for this to work. '
                 + 'If this is empty, it means mDNS failed to find your basestation, '
-                + 'You will have to input the Hostname into this field manually, '
-                + 'Usually the model including the domain, i.e. "VMB5000.local" or "VMB5000-2.local" '
-                + 'if you have mutliple of the same model basestation.',
+                + 'and the IP Address is used instead. You can input the Hostname into this field manually, '
+                + 'usually the model including the domain, i.e. "VMB5000.local" or "VMB5000-2.local" '
+                + 'if you have multiple of the same model basestation.',
             onGet: async () => ({ hide: !this.hasLocalLiveStreaming, readonly: this.mdnsBoolean }),
         },
         print_debug: {
@@ -172,7 +172,7 @@ export class ArloBasestation extends ArloDeviceBase implements DeviceProvider, S
             this.storage.setItem('ip', service.address);
             this.storage.setItem('host_name', service.server);
         }
-        else if (!this.ip || !this.hostName) {
+        else if (!this.ip) {
             this.logger.error('Basestation not found in mDNS, manual input needed under basestation settings.');
         }
     }

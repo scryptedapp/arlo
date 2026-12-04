@@ -853,8 +853,6 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
                     throw new Error('This camera is not connected to a basestation, unable to use local stream.');
                 if (!basestation.ip)
                     throw new Error("Must specify the basestation's IP address to use local stream.");
-                if (!basestation.hostName)
-                    throw new Error("Must specify the basestation's Hostname to use local stream.");
                 if (!basestation.peerCert)
                     throw new Error('This basestation does not have a certificate, unable to use local stream.');
                 const port = await new ArloLocalStreamProxy(this.provider, basestation, this).start();
