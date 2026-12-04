@@ -1162,7 +1162,7 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
                 this.arloBasestations.set(basestation.deviceId, basestation);
         }
         this.arloBasestations = sortedMap(this.arloBasestations, device => device.deviceName);
-        const basestationCount = this.arloBasestations.size;
+        const basestationCount = [...this.arloBasestations.keys()].filter(id => !this.arloCameras.has(id)).length;
         this.logger.debug(`Found ${basestationCount} basestation${basestationCount === 1 ? '' : 's'}.`);
 
         const cameras = await arlo.getDevices([DEVICE_TYPE_CAMERA, DEVICE_TYPE_ARLOQ, DEVICE_TYPE_ARLOQS, DEVICE_TYPE_DOORBELL], true);
