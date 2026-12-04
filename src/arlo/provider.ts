@@ -1053,6 +1053,7 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
             case 'event_stream_refresh_interval':
                 await this.storageSettings.putSetting(key, value);
                 this.arlo?.eventStream?.setRefreshInterval(this.eventStreamRefreshInterval);
+                this.requestRestart('refresh_login_loop');
                 break;
             case 'imap_mfa_host':
             case 'imap_mfa_port':
