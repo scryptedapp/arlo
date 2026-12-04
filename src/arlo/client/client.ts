@@ -749,7 +749,7 @@ export class ArloClient {
 
     async triggerFullFrameSnapshot(camera: ArloDevice, { timeout, signal }: { timeout?: number, signal?: AbortSignal } = {}): Promise<string> {
         const resource = `cameras/${camera.deviceId}`;
-        const actions: ActionSpec[] = [];
+        const actions: ActionSpec[] = ['error', ['is', 'stateChangeReason']];
         for (const action of ['fullFrameSnapshotAvailable', 'lastImageSnapshotAvailable', 'is'])
             for (const property of ['presignedFullFrameSnapshotUrl', 'presignedLastImageUrl'])
                 actions.push([action, property]);
@@ -767,11 +767,17 @@ export class ArloClient {
             signal,
         });
         const callback = (event: ArloEvent) => {
+            const error = 'error' in event ? event.error : event.properties?.stateChangeReason;
+            if (String(error?.code) === '4017')
+                return new Error(error.message || 'Arlo returned error code 4017');
             if ('error' in event)
                 return undefined;
             return event.properties?.presignedFullFrameSnapshotUrl || event.properties?.presignedLastImageUrl || undefined;
         };
-        return this.triggerAndHandleEvents(resource, actions, trigger, callback, { timeout, signal });
+        const result = await this.triggerAndHandleEvents(resource, actions, trigger, callback, { timeout, signal });
+        if (result instanceof Error)
+            throw result;
+        return result;
     }
 
     async startStream(camera: ArloDevice, eager = true, { timeout, signal }: { timeout?: number, signal?: AbortSignal } = {}): Promise<CloudStream> {
