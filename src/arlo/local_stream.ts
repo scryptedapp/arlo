@@ -169,10 +169,10 @@ export class ArloLocalStreamProxy {
         }
         const local = `localhost:${this.listenerPort}`;
         if (msg.firstLine.includes('rtsp://'))
-            msg.firstLine = msg.firstLine.replace(local, this.basestation.hostName);
+            msg.firstLine = msg.firstLine.replaceAll(local, this.basestation.hostName);
         for (const [key, value] of [...msg.headers]) {
             if (value.includes('rtsp://'))
-                msg.setHeader(key, value.replace(local, this.basestation.hostName));
+                msg.setHeader(key, value.replaceAll(local, this.basestation.hostName));
         }
     }
 
@@ -187,10 +187,10 @@ export class ArloLocalStreamProxy {
         }
         const local = `localhost:${this.listenerPort}`;
         if (msg.firstLine.includes('rtsp://'))
-            msg.firstLine = msg.firstLine.replace(this.basestation.hostName, local);
+            msg.firstLine = msg.firstLine.replaceAll(this.basestation.hostName, local);
         for (const [key, value] of [...msg.headers]) {
             if (value.includes('rtsp://'))
-                msg.setHeader(key, value.replace(this.basestation.hostName, local));
+                msg.setHeader(key, value.replaceAll(this.basestation.hostName, local));
         }
     }
 
