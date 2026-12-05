@@ -1,6 +1,6 @@
 import { Logger } from '../logging';
 import type { ArloProvider } from '../provider';
-import { Deferred, abortable, ErrorManager, sleep, TaskManager, UnauthorizedRestartException } from '../util';
+import { Deferred, abortable, ErrorManager, sleep, TaskManager, TimeoutError, UnauthorizedRestartException } from '../util';
 import { MQTTEventStream } from './mqtt_stream';
 import { BROWSER, Request } from './request';
 import { ActionSpec, ArloEvent, EventDispatcher } from './stream';
@@ -749,7 +749,7 @@ export class ArloClient {
 
     async triggerFullFrameSnapshot(camera: ArloDevice, { timeout, signal }: { timeout?: number, signal?: AbortSignal } = {}): Promise<string> {
         const resource = `cameras/${camera.deviceId}`;
-        const actions: ActionSpec[] = ['error', ['is', 'stateChangeReason']];
+        const actions: ActionSpec[] = [];
         for (const action of ['fullFrameSnapshotAvailable', 'lastImageSnapshotAvailable', 'is'])
             for (const property of ['presignedFullFrameSnapshotUrl', 'presignedLastImageUrl'])
                 actions.push([action, property]);
@@ -767,17 +767,11 @@ export class ArloClient {
             signal,
         });
         const callback = (event: ArloEvent) => {
-            const error = 'error' in event ? event.error : event.properties?.stateChangeReason;
-            if (String(error?.code) === '4017')
-                return new Error(error.message || 'Arlo returned error code 4017');
             if ('error' in event)
                 return undefined;
             return event.properties?.presignedFullFrameSnapshotUrl || event.properties?.presignedLastImageUrl || undefined;
         };
-        const result = await this.triggerAndHandleEvents(resource, actions, trigger, callback, { timeout, signal });
-        if (result instanceof Error)
-            throw result;
-        return result;
+        return this.triggerAndHandleEvents(resource, actions, trigger, callback, { timeout, signal });
     }
 
     async startStream(camera: ArloDevice, eager = true, { timeout, signal }: { timeout?: number, signal?: AbortSignal } = {}): Promise<CloudStream> {
@@ -804,16 +798,22 @@ export class ArloClient {
             if (response.sipCallInfo && response.iceServers)
                 stream.sipInfo = { sipCallInfo: response.sipCallInfo, iceServers: response.iceServers };
         };
-        if (eager) {
-            await trigger();
-            return stream;
-        }
         const callback = (event: ArloEvent) => {
             if ('error' in event)
                 return undefined;
-            return event.properties?.activityState === 'userStreamActive' && stream.url ? stream : undefined;
+            const activityState = event.properties?.activityState;
+            return activityState === 'userStreamActive' || (eager && activityState === 'startUserStream') ? stream : undefined;
         };
-        return this.triggerAndHandleEvents(resource, [['is', 'activityState']], trigger, callback, { timeout, signal });
+        if (!eager)
+            return this.triggerAndHandleEvents(resource, [['is', 'activityState']], trigger, callback, { timeout, signal });
+        try {
+            return await this.triggerAndHandleEvents(resource, [['is', 'activityState']], trigger, callback, { timeout: Math.min(timeout ?? 2_000, 2_000), signal });
+        }
+        catch (e) {
+            if (e instanceof TimeoutError && stream.url)
+                return stream;
+            throw e;
+        }
     }
 
     subscribeToPushToTalkEvents(camera: ArloDevice, type: 'answerSdp' | 'answerCandidate', callback: (data: any) => void): Unsubscribe {
@@ -831,9 +831,16 @@ export class ArloClient {
         signal?.addEventListener('abort', onAbort, { once: true });
         const result = this.events.waitFor(resource, actions, callback, { fromId, replay: false, timeout, signal: controller.signal });
         result.catch(() => { });
+        const refused = this.events.waitFor(resource, ['error', ['is', 'stateChangeReason']], event => {
+            const error = 'error' in event ? event.error : event.properties?.stateChangeReason;
+            return ['4017', '4020'].includes(String(error?.code)) ? error : undefined;
+        }, { replay: false, signal: controller.signal }).then((error): never => {
+            throw new Error(error.message || `Arlo returned error code ${error.code}`);
+        });
+        refused.catch(() => { });
         try {
             await trigger();
-            return await result;
+            return await Promise.race([result, refused]);
         }
         finally {
             controller.abort();

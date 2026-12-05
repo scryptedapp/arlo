@@ -50,6 +50,10 @@ export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel 
         try {
             if (this.camera.webrtcStreamActive)
                 throw new Error("This camera's WebRTC stream is running; talk goes through that stream.");
+            const available = this.camera.checkAvailable('talk');
+            available.catch(() => { });
+            if (!this.camera.usesSipPushToTalk)
+                await available;
             await pluginSession.delayedInit();
             pluginSession.scryptedSession = scryptedSession;
             const scryptedSetup: RTCAVSignalingSetup = {
@@ -104,6 +108,7 @@ export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel 
                 scryptedOffer = await scryptedSession.createLocalDescription('offer', scryptedSetup, async () => { });
             }
             this.logger.debug(`Setting local description with offer: ${scryptedOffer.sdp}`);
+            await available;
             await pluginSession.setRemoteDescription(scryptedOffer);
             const pluginAnswer = await pluginSession.createLocalDescription();
             this.logger.debug(`Setting remote description with answer: ${pluginAnswer.sdp}`);
