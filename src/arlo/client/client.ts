@@ -1,6 +1,6 @@
 import { Logger } from '../logging';
 import type { ArloProvider } from '../provider';
-import { Deferred, abortable, ErrorManager, sleep, TaskManager, UnauthorizedRestartException } from '../util';
+import { Deferred, abortable, ErrorManager, sleep, TaskManager, TimeoutError, UnauthorizedRestartException } from '../util';
 import { MQTTEventStream } from './mqtt_stream';
 import { BROWSER, Request } from './request';
 import { ActionSpec, ArloEvent, EventDispatcher } from './stream';
@@ -798,16 +798,22 @@ export class ArloClient {
             if (response.sipCallInfo && response.iceServers)
                 stream.sipInfo = { sipCallInfo: response.sipCallInfo, iceServers: response.iceServers };
         };
-        if (eager) {
-            await trigger();
-            return stream;
-        }
         const callback = (event: ArloEvent) => {
             if ('error' in event)
                 return undefined;
-            return event.properties?.activityState === 'userStreamActive' && stream.url ? stream : undefined;
+            const activityState = event.properties?.activityState;
+            return activityState === 'userStreamActive' || (eager && activityState === 'startUserStream') ? stream : undefined;
         };
-        return this.triggerAndHandleEvents(resource, [['is', 'activityState']], trigger, callback, { timeout, signal });
+        if (!eager)
+            return this.triggerAndHandleEvents(resource, [['is', 'activityState']], trigger, callback, { timeout, signal });
+        try {
+            return await this.triggerAndHandleEvents(resource, [['is', 'activityState']], trigger, callback, { timeout: Math.min(timeout ?? 2_000, 2_000), signal });
+        }
+        catch (e) {
+            if (e instanceof TimeoutError && stream.url)
+                return stream;
+            throw e;
+        }
     }
 
     subscribeToPushToTalkEvents(camera: ArloDevice, type: 'answerSdp' | 'answerCandidate', callback: (data: any) => void): Unsubscribe {
