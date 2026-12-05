@@ -652,20 +652,28 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
             this.ownStream = undefined;
     }
 
-    async checkAvailable(purpose: string): Promise<void> {
-        let properties: Record<string, any>;
-        try {
-            properties = await this.provider.arlo.triggerProperties(this.arloBasestation, this.arloDevice, { timeout: 2_000 });
-        }
-        catch (e) {
-            if (e instanceof TimeoutError || e instanceof TransientRequestError)
-                return;
-            throw new Error(`Arlo refused to ${purpose}: ${e.message}`);
-        }
-        if (properties.privacyActive)
-            throw new Error(`The camera is in privacy mode, so it cannot ${purpose}.`);
-        if (properties.connectionState && properties.connectionState !== 'available')
-            throw new Error(`The camera is unavailable (${properties.connectionState}), so it cannot ${purpose}.`);
+    checkAvailable(purpose: string): Promise<void> {
+        const live = this.provider.arlo.triggerProperties(this.arloBasestation, this.arloDevice, { timeout: 2_000 })
+            .then(properties => Object.assign(this.arloProperties ?? {}, properties));
+        live.catch(() => { });
+        const known = this.unavailableReason(this.arloProperties);
+        if (known)
+            throw new Error(`${known}, so it cannot ${purpose}.`);
+        return live.then(properties => {
+            const reason = this.unavailableReason(properties);
+            if (reason)
+                throw new Error(`${reason}, so it cannot ${purpose}.`);
+        }, e => {
+            if (!(e instanceof TimeoutError || e instanceof TransientRequestError))
+                throw new Error(`Arlo refused to ${purpose}: ${e.message}`);
+        });
+    }
+
+    private unavailableReason(properties: Record<string, any>): string | undefined {
+        if (properties?.privacyActive)
+            return 'The camera is in privacy mode';
+        if (properties?.connectionState && properties.connectionState !== 'available')
+            return `The camera is unavailable (${properties.connectionState})`;
     }
 
     private async waitForConnection(purpose: string): Promise<void> {
@@ -1090,7 +1098,8 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
         return this.connectionLock.run(async () => {
             const session = new ArloCameraWebRTCSignalingSession(this);
             try {
-                await this.checkAvailable('start a WebRTC session');
+                const available = this.checkAvailable('start a WebRTC session');
+                available.catch(() => { });
                 await this.waitForConnection('start a WebRTC session');
                 this.logger.debug('Starting RTC signaling session.');
                 this.rtcSessions.add(session);
@@ -1112,6 +1121,7 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
                     this.logger.warn('Timeout waiting for ICE candidates, falling back to ignore trickle.');
                     offer = await scryptedSession.createLocalDescription('offer', setup, async () => { });
                 }
+                await available;
                 await session.setRemoteDescription(offer);
                 const answer = await session.createLocalDescription();
                 await scryptedSession.setRemoteDescription(answer, setup);
