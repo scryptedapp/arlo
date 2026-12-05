@@ -49,7 +49,7 @@ import { ArloBaseLight, ArloFloodlight, ArloNightlight, ArloSpotlight } from './
 import { ArloLocalStreamProxy } from './local_stream';
 import type { ArloProvider } from './provider';
 import { ArloPtzSwitch } from './ptz';
-import { abortable, AsyncLock, sleep, TimeoutError, withTimeout } from './util';
+import { abortable, AsyncLock, sleep, TimeoutError, TransientRequestError, withTimeout } from './util';
 import { ArloSirenVirtualSecuritySystem } from './vss';
 import { ArloCameraWebRTCSessionControl, ArloCameraWebRTCSignalingSession } from './webrtc_sip';
 
@@ -652,6 +652,22 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
             this.ownStream = undefined;
     }
 
+    async checkAvailable(purpose: string): Promise<void> {
+        let properties: Record<string, any>;
+        try {
+            properties = await this.provider.arlo.triggerProperties(this.arloBasestation, this.arloDevice, { timeout: 2_000 });
+        }
+        catch (e) {
+            if (e instanceof TimeoutError || e instanceof TransientRequestError)
+                return;
+            throw new Error(`Arlo refused to ${purpose}: ${e.message}`);
+        }
+        if (properties.privacyActive)
+            throw new Error(`The camera is in privacy mode, so it cannot ${purpose}.`);
+        if (properties.connectionState && properties.connectionState !== 'available')
+            throw new Error(`The camera is unavailable (${properties.connectionState}), so it cannot ${purpose}.`);
+    }
+
     private async waitForConnection(purpose: string): Promise<void> {
         if (!this.busyReason)
             return;
@@ -1074,6 +1090,7 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
         return this.connectionLock.run(async () => {
             const session = new ArloCameraWebRTCSignalingSession(this);
             try {
+                await this.checkAvailable('start a WebRTC session');
                 await this.waitForConnection('start a WebRTC session');
                 this.logger.debug('Starting RTC signaling session.');
                 this.rtcSessions.add(session);

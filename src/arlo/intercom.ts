@@ -50,6 +50,7 @@ export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel 
         try {
             if (this.camera.webrtcStreamActive)
                 throw new Error("This camera's WebRTC stream is running; talk goes through that stream.");
+            await this.camera.checkAvailable('talk');
             await pluginSession.delayedInit();
             pluginSession.scryptedSession = scryptedSession;
             const scryptedSetup: RTCAVSignalingSetup = {
