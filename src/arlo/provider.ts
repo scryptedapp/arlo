@@ -1033,6 +1033,8 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
                 const prevUser = this.arloUsername;
                 const prevPass = this.arloPassword;
                 await this.storageSettings.putSetting(key, value);
+                if (this.arloUsername !== prevUser)
+                    this.storage.removeItem('arlo_user_id');
                 if (this.arloUsername && this.arloPassword && (this.arloUsername !== prevUser || this.arloPassword !== prevPass))
                     this.requestRestart('restart');
                 break;

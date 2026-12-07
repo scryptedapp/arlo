@@ -183,7 +183,7 @@ export class ArloClient {
             const authResponseData = 'data' in authResponse ? authResponse.data : authResponse;
             if (!authResponseData)
                 throw new Error('Arlo Cloud login failed, no auth response data returned.');
-            if (!this.userId) {
+            if (authResponseData.userId) {
                 this.userId = authResponseData.userId;
                 this.provider.storage.setItem('arlo_user_id', this.userId);
             }
