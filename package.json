@@ -1,6 +1,6 @@
 {
    "name": "@scrypted/arlo",
-   "version": "0.13.3",
+   "version": "0.13.4",
    "description": "Arlo Plugin for Scrypted",
    "license": "Apache-2.0",
    "type": "module",
