@@ -7,6 +7,7 @@ import { Stream } from './stream';
 export class MQTTEventStream extends Stream {
     private client?: MqttClient;
     private cachedTopics = new Set<string>();
+    private refusedAfterLogin = false;
 
     constructor(arlo: ArloClient) {
         super(arlo, 'MQTT Event Stream');
@@ -23,7 +24,9 @@ export class MQTTEventStream extends Stream {
         }
         this.logger.debug(`Starting ${this.name} (host=${this.arlo.mqttUrl}, transport=${this.arlo.mqttTransport})`);
         for (let attempt = 1; attempt <= retryLimit && !this.stopped; attempt++) {
-            if (await this.connectWithTimeout(this.arlo.mqttUrl) || (!this.stopped && await this.connectWithTimeout('mqtt-cluster-z1-1.arloxcld.com')))
+            if (await this.connectWithTimeout(this.arlo.mqttUrl) || (!this.stopped && !this.refusedAfterLogin && await this.connectWithTimeout('mqtt-cluster-z1-1.arloxcld.com')))
+                break;
+            if (this.refusedAfterLogin)
                 break;
             this.logger.error('Failed to connect to both primary and fallback MQTT hosts.');
             if (attempt < retryLimit) {
@@ -34,6 +37,8 @@ export class MQTTEventStream extends Stream {
         }
         if (!this.connected) {
             this.initializing = false;
+            if (this.refusedAfterLogin)
+                throw new Error(`${this.name} was refused right after a successful login.`);
             this.logger.error(`${this.name} start failed: could not establish connection after ${retryLimit - 1} retries.`);
             throw new TransientRequestError(`${this.name} start failed after retries.`);
         }
@@ -134,6 +139,12 @@ export class MQTTEventStream extends Stream {
 
     private handleTransportError(context: string, code?: number): void {
         if (code === 5) {
+            if (Date.now() - this.arlo.loggedInAt < 120_000) {
+                this.refusedAfterLogin = true;
+                this.logger.error(`${context}; Arlo refused the event stream right after a successful login, so the plugin will not log in again on its own `
+                    + 'and motion and doorbell events will not arrive. Restart the plugin to try again.');
+                return;
+            }
             this.logger.error(`${context}; MQTT reports authorization failure. Requesting relogin.`);
             this.errorManager.requestAuthRecovery(`${context}; MQTT return code ${code}`);
             return;
