@@ -496,6 +496,10 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
                 this.logger.info(`Login attempt delayed: waiting ${Math.floor(cooldown / 1000)} seconds due to cooldown.`);
                 await sleep(cooldown, signal);
             }
+            if (this.disablePlugin) {
+                this.logger.info('Plugin has been disabled. Will not log in to Arlo Cloud.');
+                return;
+            }
             this.lastLoginAttempt = Date.now();
             let arlo: ArloClient;
             if (this.fullResetNeeded) {
@@ -1098,8 +1102,13 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
                 break;
             case 'disable_plugin': {
                 const requestedDisable = value === true || value === 'true';
-                if (this.errorManager.handleDisablePluginSetting(requestedDisable))
+                if (this.errorManager.handleDisablePluginSetting(requestedDisable)) {
+                    if (requestedDisable) {
+                        for (const tag of ['auth_recovery', 'login_retry', 'refresh', 'mfa', 'login-arlo', 'login'])
+                            await this.taskManager.cancelAndAwaitByTag(tag, this);
+                    }
                     this.requestRestart('plugin');
+                }
                 break;
             }
             default:

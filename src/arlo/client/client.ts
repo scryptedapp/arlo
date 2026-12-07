@@ -104,6 +104,7 @@ export class ArloClient {
     finalizedLogin = false;
     headers: Record<string, string> = {};
     loggedIn = false;
+    loggedInAt = 0;
     mfaCodeFuture?: Deferred<string>;
     mfaLoopFuture?: Deferred<void>;
     mfaStateFuture?: Deferred<string>;
@@ -359,6 +360,7 @@ export class ArloClient {
         await this.finalizeLogin();
         await this.userSession(signal);
         this.loggedIn = true;
+        this.loggedInAt = Date.now();
         this.logger.info('Arlo Cloud login successful.');
     }
 
