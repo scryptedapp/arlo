@@ -202,6 +202,42 @@ export class ArloLocalStreamProxy {
             if (value.includes('rtsp://'))
                 msg.setHeader(key, value.replace(/rtsp:\/\/[^/\s]+/g, local));
         }
+        this.stripStaleParameterSets(msg);
+    }
+
+    /**
+     * The basestation's SDP advertises H.264 parameter sets (sprop-parameter-sets) that do not match the
+     * ones the camera actually sends in-band. For example, a Pro 4 advertises 1920x1088 cropped to 1080,
+     * while its stream is 1920x1072 uncropped. Consumers that build their decoder configuration from the
+     * SDP (such as an MP4 avcC for HomeKit Secure Video) then produce files that Apple devices play as black.
+     * Dropping sprop-parameter-sets makes every consumer use the in-band SPS/PPS, which the camera sends
+     * with every keyframe.
+     */
+    private stripStaleParameterSets(msg: RTSPMessage): void {
+        if (!msg.body.length || !/application\/sdp/i.test(msg.getHeader('Content-Type') ?? ''))
+            return;
+        // Only rewrite a complete body; a body split across reads is forwarded untouched.
+        const declared = Number.parseInt(msg.getHeader('Content-Length') ?? '', 10);
+        if (!Number.isNaN(declared) && declared !== msg.body.length)
+            return;
+        const sdp = msg.body.toString('latin1');
+        const eol = sdp.includes('\r\n') ? '\r\n' : '\n';
+        const lines = sdp.split(eol);
+        let changed = false;
+        const fixed = lines.map(line => {
+            if (!line.startsWith('a=fmtp:') || !/sprop-parameter-sets=/i.test(line))
+                return line;
+            changed = true;
+            const space = line.indexOf(' ');
+            const params = line.slice(space + 1).split(';').map(p => p.trim())
+                .filter(p => p && !/^sprop-parameter-sets=/i.test(p));
+            return `${line.slice(0, space)} ${params.join(';')}`;
+        });
+        if (!changed)
+            return;
+        msg.body = Buffer.from(fixed.join(eol), 'latin1');
+        msg.setHeader('Content-Length', String(msg.body.length));
+        this.logger.debug('Removed sprop-parameter-sets from the basestation SDP; consumers will use the in-band SPS/PPS.');
     }
 
     private isRtsp(data: Buffer): boolean {
