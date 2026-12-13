@@ -110,7 +110,7 @@ class ArloProvider(ScryptedDeviceBase, Settings, DeviceProvider, ScryptedDeviceL
             self.storage.setItem('plugin_version', PLUGIN_VERSION)
             self.cleanup_devices = False
         elif stored_version > PLUGIN_VERSION:
-            self.logger.info(f"[Migration] Downgrading plugin version {stored_version} → {PLUGIN_VERSION}")
+            self.logger.info(f"[Migration] Downgrading plugin version {stored_version} -> {PLUGIN_VERSION}")
             self._migrate_storage()
             self.cleanup_devices = True
         else:
@@ -131,7 +131,7 @@ class ArloProvider(ScryptedDeviceBase, Settings, DeviceProvider, ScryptedDeviceL
             value = self.storage.getItem(new_key)
             if value is not None:
                 old_value = map_fn(value) if map_fn else value
-                self.logger.info(f"[Migration] Migrating {new_key}='{value}' → {old_key}='{old_value}'")
+                self.logger.info(f"[Migration] Migrating {new_key}='{value}' -> {old_key}='{old_value}'")
                 self.storage.setItem(old_key, old_value)
             self.storage.removeItem(new_key)
         new_only_keys = [
