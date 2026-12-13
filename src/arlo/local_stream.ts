@@ -202,6 +202,35 @@ export class ArloLocalStreamProxy {
             if (value.includes('rtsp://'))
                 msg.setHeader(key, value.replace(/rtsp:\/\/[^/\s]+/g, local));
         }
+        this.stripStaleParameterSets(msg);
+    }
+
+    private stripStaleParameterSets(msg: RTSPMessage): void {
+        if (!/application\/sdp/i.test(msg.getHeader('Content-Type') ?? ''))
+            return;
+        const declared = Number.parseInt(msg.getHeader('Content-Length') ?? '', 10);
+        if (!Number.isNaN(declared) && declared !== msg.body.length) {
+            this.logger.debug(`Only ${msg.body.length} of the SDP's ${declared} bytes arrived with its headers; leaving sprop-parameter-sets in it.`);
+            return;
+        }
+        const sdp = msg.body.toString('latin1');
+        const eol = sdp.includes('\r\n') ? '\r\n' : '\n';
+        const lines = sdp.split(eol);
+        let changed = false;
+        const fixed = lines.map(line => {
+            if (!line.startsWith('a=fmtp:') || !/sprop-parameter-sets=/i.test(line))
+                return line;
+            changed = true;
+            const space = line.indexOf(' ');
+            const params = line.slice(space + 1).split(';').map(p => p.trim())
+                .filter(p => p && !/^sprop-parameter-sets=/i.test(p));
+            return `${line.slice(0, space)} ${params.join(';')}`;
+        });
+        if (!changed)
+            return;
+        msg.body = Buffer.from(fixed.join(eol), 'latin1');
+        msg.setHeader('Content-Length', String(msg.body.length));
+        this.logger.debug('Removed sprop-parameter-sets from the basestation SDP; consumers will use the in-band SPS/PPS.');
     }
 
     private isRtsp(data: Buffer): boolean {
