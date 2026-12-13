@@ -47,11 +47,10 @@
       ]
    },
    "devDependencies": {
-      "@scrypted/sdk": "^0.5.61"
+      "@scrypted/sdk": "^0.5.70"
    },
    "overrides": {
-      "@rollup/plugin-terser": "^1.0.2",
-      "adm-zip": "^0.6.1",
-      "serialize-javascript": "^7.1.4"
+      "@rollup/plugin-terser": "^1.1.0",
+      "adm-zip": "^0.6.1"
    }
 }
