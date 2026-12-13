@@ -205,21 +205,14 @@ export class ArloLocalStreamProxy {
         this.stripStaleParameterSets(msg);
     }
 
-    /**
-     * The basestation's SDP advertises H.264 parameter sets (sprop-parameter-sets) that do not match the
-     * ones the camera actually sends in-band. For example, a Pro 4 advertises 1920x1088 cropped to 1080,
-     * while its stream is 1920x1072 uncropped. Consumers that build their decoder configuration from the
-     * SDP (such as an MP4 avcC for HomeKit Secure Video) then produce files that Apple devices play as black.
-     * Dropping sprop-parameter-sets makes every consumer use the in-band SPS/PPS, which the camera sends
-     * with every keyframe.
-     */
     private stripStaleParameterSets(msg: RTSPMessage): void {
-        if (!msg.body.length || !/application\/sdp/i.test(msg.getHeader('Content-Type') ?? ''))
+        if (!/application\/sdp/i.test(msg.getHeader('Content-Type') ?? ''))
             return;
-        // Only rewrite a complete body; a body split across reads is forwarded untouched.
         const declared = Number.parseInt(msg.getHeader('Content-Length') ?? '', 10);
-        if (!Number.isNaN(declared) && declared !== msg.body.length)
+        if (!Number.isNaN(declared) && declared !== msg.body.length) {
+            this.logger.debug(`Only ${msg.body.length} of the SDP's ${declared} bytes arrived with its headers; leaving sprop-parameter-sets in it.`);
             return;
+        }
         const sdp = msg.body.toString('latin1');
         const eol = sdp.includes('\r\n') ? '\r\n' : '\n';
         const lines = sdp.split(eol);
