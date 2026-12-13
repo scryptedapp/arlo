@@ -3,7 +3,6 @@
    "version": "0.13.6",
    "description": "Arlo Plugin for Scrypted",
    "license": "Apache-2.0",
-   "type": "module",
    "repository": {
       "type": "git",
       "url": "git+https://github.com/scryptedapp/arlo.git"
