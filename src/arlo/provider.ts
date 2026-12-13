@@ -218,6 +218,7 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
     private mfaStateFuture?: Deferred<string>;
     private browserAuthenticated?: Deferred<boolean>;
     private mfaLoopFuture?: Deferred<void>;
+    private mfaSourceFuture?: Deferred<void>;
     private mfaCodeFuture?: Deferred<string>;
 
     constructor(nativeId?: string) {
@@ -513,6 +514,7 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
             arlo.browserAuthenticated = this.browserAuthenticated;
             arlo.mfaStateFuture = this.mfaStateFuture;
             arlo.mfaLoopFuture = this.mfaLoopFuture;
+            arlo.mfaSourceFuture = this.mfaSourceFuture;
             arlo.mfaCodeFuture = this.mfaCodeFuture;
             this.logger.debug('Setup ArloClient and MFA futures.');
             let failure: unknown;
@@ -544,10 +546,12 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
                 : true;
             if (mfaState === 'ENABLED' && !browserAuthenticated) {
                 const mfaStartTime = Date.now();
+                const nextUid = this.mfaStrategy === 'IMAP' ? await abortable(this.imapNextUid(), signal) : undefined;
+                this.mfaSourceFuture?.resolve();
                 await waitForLoginSignal(this.mfaLoopFuture, 'MFA challenge');
                 if (this.mfaStrategy === 'IMAP') {
                     this.logger.debug('Using IMAP strategy for MFA code retrieval.');
-                    this.taskManager.createTask(mfaSignal => this.imapMfaLoop(arlo, mfaStartTime, mfaSignal), { tag: 'mfa', owner: this });
+                    this.taskManager.createTask(mfaSignal => this.imapMfaLoop(arlo, mfaStartTime, nextUid, mfaSignal), { tag: 'mfa', owner: this });
                 }
                 else {
                     this.logger.debug('Using Manual strategy for MFA code retrieval.');
@@ -640,6 +644,7 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
         this.mfaStateFuture = new Deferred();
         this.browserAuthenticated = new Deferred();
         this.mfaLoopFuture = new Deferred();
+        this.mfaSourceFuture = new Deferred();
         this.mfaCodeFuture = new Deferred();
     }
 
@@ -650,13 +655,13 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
         await this.taskManager.cancelAndAwaitByTag('login', this);
     }
 
-    private async imapMfaLoop(arlo: ArloClient, mfaStartTime: number, signal: AbortSignal): Promise<void> {
+    private async imapMfaLoop(arlo: ArloClient, mfaStartTime: number, nextUid: number | undefined, signal: AbortSignal): Promise<void> {
         if (!this.imapSettingsReady()) {
             this.logger.info('IMAP MFA settings not ready, waiting for user input.');
             await this.imapReady.wait(signal);
         }
         this.logger.debug('IMAP MFA Loop started.');
-        const code = await this.pollImapForMfaCode(mfaStartTime, signal);
+        const code = await this.pollImapForMfaCode(mfaStartTime, nextUid, signal);
         if (code) {
             this.mfaCodeFuture?.resolve(code);
             this.logger.debug('IMAP MFA code sent to Arlo client.');
@@ -767,10 +772,8 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
         return ready;
     }
 
-    private async pollImapForMfaCode(mfaStartTime: number, signal: AbortSignal): Promise<string | undefined> {
+    private imapClient(): ImapFlow {
         const values = this.storageSettings.values;
-        const sender = String(values.imap_mfa_sender).toLowerCase();
-        const start = minuteFloor(mfaStartTime);
         const client = new ImapFlow({
             host: values.imap_mfa_host,
             port: Number(values.imap_mfa_port),
@@ -779,13 +782,43 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
             logger: false,
         });
         client.on('error', e => this.logger.debug(`IMAP connection error: ${e}`));
+        return client;
+    }
+
+    private async imapNextUid(): Promise<number | undefined> {
+        if (!this.imapSettingsReady())
+            return undefined;
+        const client = this.imapClient();
+        try {
+            await client.connect();
+            const lock = await client.getMailboxLock('INBOX');
+            try {
+                return client.mailbox ? client.mailbox.uidNext : undefined;
+            }
+            finally {
+                lock.release();
+            }
+        }
+        catch (e) {
+            this.logger.debug(`Could not check the mailbox before requesting an MFA code: ${e}`);
+            return undefined;
+        }
+        finally {
+            await client.logout().catch(() => { });
+        }
+    }
+
+    private async pollImapForMfaCode(mfaStartTime: number, nextUid: number | undefined, signal: AbortSignal): Promise<string | undefined> {
+        const sender = String(this.storageSettings.values.imap_mfa_sender).toLowerCase();
+        const start = minuteFloor(mfaStartTime);
+        const client = this.imapClient();
         this.logger.debug('Starting IMAP polling for MFA code.');
         try {
             await client.connect();
             for (let attempt = 1; attempt <= 24; attempt++) {
                 const wait = Math.min(2 ** (Math.floor((attempt - 1) / 5) + 1), 60) * 1000;
                 this.logger.debug(`IMAP search attempt ${attempt}/24`);
-                const code = await this.searchMailbox(client, sender, start);
+                const code = await this.searchMailbox(client, sender, start, nextUid);
                 if (code) {
                     this.logger.debug('Found MFA code.');
                     return code;
@@ -806,19 +839,23 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
         return undefined;
     }
 
-    private async searchMailbox(client: ImapFlow, sender: string, start: number): Promise<string | undefined> {
+    private async searchMailbox(client: ImapFlow, sender: string, start: number, nextUid?: number): Promise<string | undefined> {
         const lock = await client.getMailboxLock('INBOX');
         try {
-            let uids = await client.search({ from: sender }, { uid: true }) || [];
+            await client.noop();
+            const firstUid = nextUid ?? 1;
+            const uid = `${firstUid}:*`;
+            const isNew = (found: number) => found >= firstUid;
+            let uids = (await client.search({ uid, from: sender }, { uid: true }) || []).filter(isNew);
             const checkSender = !uids.length;
             if (checkSender)
-                uids = await client.search({ all: true }, { uid: true }) || [];
+                uids = (await client.search({ uid }, { uid: true }) || []).filter(isNew);
             for (const uid of [...uids].sort((a, b) => b - a)) {
                 const message = await client.fetchOne(String(uid), { envelope: true, bodyStructure: true }, { uid: true });
                 if (!message)
                     continue;
                 const date = message.envelope?.date;
-                if (date && minuteFloor(new Date(date).getTime()) < start)
+                if (!nextUid && date && minuteFloor(new Date(date).getTime()) < start)
                     break;
                 if (checkSender && !message.envelope?.from?.some(address => address.address?.toLowerCase().includes(sender)))
                     continue;

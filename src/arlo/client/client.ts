@@ -107,6 +107,7 @@ export class ArloClient {
     loggedInAt = 0;
     mfaCodeFuture?: Deferred<string>;
     mfaLoopFuture?: Deferred<void>;
+    mfaSourceFuture?: Deferred<void>;
     mfaStateFuture?: Deferred<string>;
     mqttUrl = 'mqtt-cluster.arloxcld.com';
     mqttPort = 443;
@@ -255,6 +256,8 @@ export class ArloClient {
             const factorId = items.find(item => (item.factorType === 'EMAIL' || item.factorType === 'SMS') && item.factorRole === 'PRIMARY')?.factorId;
             if (!factorId)
                 throw new Error('Could not find valid 2FA method - is the primary 2FA set to either Email or SMS?');
+            if (this.mfaSourceFuture)
+                await abortable(this.mfaSourceFuture.promise, signal);
             const startAuthResponse = await this.startAuth(factorId, signal);
             if (!startAuthResponse?.data)
                 throw new Error('No start authentication response data returned.');
