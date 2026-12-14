@@ -124,6 +124,14 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
             defaultValue: 'h.264',
             onGet: async () => ({ hide: !this.hasLocalLiveStreaming, choices: this.localLiveStreamingCodecList }),
         },
+        local_stream_pacing: {
+            group: 'General',
+            title: 'Local Stream Pacing',
+            description: 'The basestation sends Local RTSP video in bursts about every half second, so live views look choppy. '
+                + 'This paces the stream by its RTP timestamps, holding packets only as long as the bursts need (usually under half a second).',
+            type: 'boolean',
+            onGet: async () => ({ hide: !this.hasLocalLiveStreaming }),
+        },
         snapshot_throttle_interval: {
             group: 'Eco Mode',
             title: 'Snapshot Throttle Interval',
@@ -474,6 +482,10 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
 
     get disableEagerStreams(): boolean {
         return this.registered && !!this.storageSettings.values.disable_eager_streams;
+    }
+
+    get localStreamPacing(): boolean {
+        return this.registered && !!this.storageSettings.values.local_stream_pacing;
     }
 
     get disableWebrtc(): boolean {
