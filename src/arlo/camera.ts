@@ -182,7 +182,8 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
                 if (!this.arloProperties || !Object.keys(this.arloProperties).length)
                     this.arloProperties = await this.provider.getDeviceProperties(this.arloBasestation, this.arloDevice);
                 if (this.hasBattery) {
-                    this.batteryLevel = this.arloProperties.batteryLevel ?? 0;
+                    if (this.arloProperties.batteryLevel !== undefined)
+                        this.batteryLevel = this.arloProperties.batteryLevel;
                     this.chargeState = this.wiredToPower ? ChargeState.Charging : ChargeState.NotCharging;
                 }
                 if (this.ledProperty)
