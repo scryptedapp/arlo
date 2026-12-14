@@ -15,8 +15,8 @@ let impersLoad: Promise<Impers> | undefined;
 let checkedImpersLoad: Promise<Impers> | undefined;
 
 export const BROWSER = {
-    target: 'chrome152_macos',
-    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36',
+    target: 'chrome154',
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36',
 };
 
 const NOT_LOADED = 'libcurl-impersonate is not loaded, so the plugin sends no requests to Arlo Cloud: '

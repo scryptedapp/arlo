@@ -1,13 +1,13 @@
 {
-    "release": "v2.3.2",
+    "release": "v2.4.2",
     "files": {
-        "linux-x64-gnu": "bb18749d9c19d7454aca31b610e9aa31117daf41d6bb140cf31b7a3fa5c869eb",
-        "linux-x64-musl": "153f6dbcb3b75dc07dd10996da9d6b6d8a556e09d3e124e4487b20671d510321",
-        "linux-arm64-gnu": "98db1c4bc35a7085854dd44a522672c2fab1ab12e7642ca87b51282e6acca529",
-        "linux-arm64-musl": "cf2a7960937b801b6331f0c113cf4b9e8cc56d844ab08a98ec35bff91eab0c37",
-        "darwin-x64": "6fa11babe65275ed6a9ea274b1578285d6e88e3194dc58ea738555e726c582d3",
-        "darwin-arm64": "de0655ae4f8c3a60d1d264cae718e95bab6c32d0eae19b5ca2838375dacff058",
-        "win32-x64": "1c72ca2f379aa6af587cfaeb08330a631e39b5b4aee7f61a6b76c84a40c0ca6b",
-        "win32-arm64": "a0d65aa1e661c4effffe98dfe3e374de952b4364d44deb62cd48533d23884707"
+        "linux-x64-gnu": "17ee6420a4065348c5d4aad2d0dda76a82ac44af0c50683a1815638bcda7f6c8",
+        "linux-x64-musl": "3b9bca8dfdc0236204519059a353c55af090ea1665322e682f5864e16b198e47",
+        "linux-arm64-gnu": "2d2c13f3d1c621b715379bc31ecf48c68774c31e9ac4c8f6cba987948be85059",
+        "linux-arm64-musl": "2a6e70605c83afb4004305bd36890a4945597168e743cd688b1bc5bd11539eea",
+        "darwin-x64": "89f76ed57f07b86af8897816a702f0d4b58b02ccdb2d4374ef10288499354404",
+        "darwin-arm64": "53e925db511499b5182463c877d7124003b812ba9358483f549c166bad787527",
+        "win32-x64": "8e2a27920f191606ff755fd1fecd88543cd02621aaadd45d6e71f6ee77b81c41",
+        "win32-arm64": "b7da370e43f21b2e835667cd6d477d89e108f86b18789b21b1f81e19f9a0b8ed"
     }
 }

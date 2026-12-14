@@ -48,15 +48,15 @@
       "rollup": true
    },
    "dependencies": {
-      "imapflow": "^2.12.2",
+      "imapflow": "^2.12.4",
       "mqtt": "^5.17.0",
       "multicast-dns": "^7.2.5",
-      "ws": "^8.23.1"
+      "ws": "^8.23.2"
    },
    "devDependencies": {
-      "@scrypted/sdk": "^0.5.66",
+      "@scrypted/sdk": "^0.5.70",
       "@types/multicast-dns": "^7.2.4",
-      "@types/node": "^22.20.7",
+      "@types/node": "^22.20.8",
       "@types/ws": "^8.18.2"
    },
    "allowScripts": {
@@ -64,12 +64,11 @@
       "koffi": false
    },
    "optionalDependencies": {
-      "impers": "0.1.3",
-      "koffi": "3.4.0"
+      "impers": "0.1.6",
+      "koffi": "3.5.0"
    },
    "overrides": {
-      "@rollup/plugin-terser": "^1.0.2",
-      "adm-zip": "^0.6.1",
-      "serialize-javascript": "^7.1.4"
+      "@rollup/plugin-terser": "^1.1.0",
+      "adm-zip": "^0.6.1"
    }
 }
