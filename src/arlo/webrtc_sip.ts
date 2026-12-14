@@ -70,6 +70,8 @@ export class BaseArloSignalingSession {
                 section.splice(c >= 0 ? c + 1 : 1, 0, `a=mid:${index}`);
             }
             if (section[0].split(' ')[1] !== '0') {
+                if (section[0].startsWith('m=audio') && !section.some(line => /^a=(?:sendrecv|sendonly|recvonly|inactive)\b/.test(line)))
+                    section.splice(section.findIndex(line => line.startsWith('a=mid:')) + 1, 0, 'a=sendrecv');
                 const formats = new Set(section[0].trim().split(/\s+/).slice(3));
                 return section.filter(line => {
                     const format = /^a=(?:rtpmap|fmtp|rtcp-fb):(\d+)\b/.exec(line)?.[1];
