@@ -5,6 +5,7 @@ import aiohttp
 from async_timeout import timeout as async_timeout
 from datetime import datetime, timedelta
 import json
+import re
 import socket
 import time
 import threading
@@ -1186,11 +1187,22 @@ class ArloCameraRTCSignalingSession(BackgroundTaskMixin):
         if self.arlo_sip is None:
             raise Exception("need to initialize sip with setRemoteDescription first")
 
-        answer_sdp = self.arlo_sip.Start()
+        answer_sdp = self.add_audio_direction(self.arlo_sip.Start())
         return {
             "sdp": answer_sdp,
             "type": "answer"
         }
+
+    def add_audio_direction(self, sdp: str) -> str:
+        # arlo leaves the direction out of its audio answer. the default is sendrecv, but
+        # scrypted's webrtc plugin 0.2.92+ reads it as inactive and drops the talk audio.
+        sections = re.split(r"(?m)^(?=m=)", sdp)
+        for i, section in enumerate(sections):
+            if not section.startswith("m=audio ") or section.startswith("m=audio 0 "):
+                continue
+            if not re.search(r"(?m)^a=(sendrecv|sendonly|recvonly|inactive)\b", section):
+                sections[i] = section.rstrip("\r\n") + "\r\na=sendrecv\r\n"
+        return "".join(sections)
 
     async def setRemoteDescription(self, description, setup) -> None:
         if description["type"] != "offer":
