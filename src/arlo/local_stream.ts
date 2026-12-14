@@ -5,6 +5,7 @@ import type { ArloBasestation } from './basestation';
 import type { ArloCamera } from './camera';
 import { extraDebug, Logger } from './logging';
 import type { ArloProvider } from './provider';
+import { RtpPacer } from './rtp_pacer';
 
 class RTSPMessage {
     static headerNormalization: Record<string, string> = {
@@ -73,6 +74,7 @@ export class ArloLocalStreamProxy {
     private pending: Buffer = Buffer.alloc(0);
     private videoPayloadType?: number;
     private firstMediaAt = 0;
+    private clockRates = new Map<number, number>();
 
     constructor(public provider: ArloProvider, public basestation: ArloBasestation, public camera: ArloCamera) {
         this.logger = camera.logger;
@@ -106,6 +108,7 @@ export class ArloLocalStreamProxy {
         this.pending = Buffer.alloc(0);
         this.videoPayloadType = undefined;
         this.firstMediaAt = 0;
+        this.clockRates = new Map();
         this.logger.debug(`Connecting to basestation ${this.basestation.ip}:554`);
         const basestationSocket = tls.connect({
             host: this.basestation.ip,
@@ -114,11 +117,15 @@ export class ArloLocalStreamProxy {
             key: this.provider.arloPrivateKey,
             rejectUnauthorized: false,
         });
+        const pacer = this.camera.localStreamPacing
+            ? new RtpPacer(this.clockRates, data => this.relay(data, basestationSocket, rebroadcastSocket, false), this.logger)
+            : undefined;
         let closed = false;
         const cleanupConnections = (error?: Error) => {
             if (closed)
                 return;
             closed = true;
+            pacer?.stop();
             if (error && (error as { code?: string }).code !== 'ECONNRESET')
                 this.logger.error(`Proxy connection error: ${error.message}`);
             rebroadcastSocket.destroy();
@@ -127,14 +134,14 @@ export class ArloLocalStreamProxy {
             this.listener = undefined;
         };
         rebroadcastSocket.on('data', data => this.relay(data, rebroadcastSocket, basestationSocket, true));
-        basestationSocket.on('data', data => this.relayFromBasestation(data, basestationSocket, rebroadcastSocket));
+        basestationSocket.on('data', data => this.relayFromBasestation(data, basestationSocket, rebroadcastSocket, pacer));
         for (const socket of [rebroadcastSocket, basestationSocket]) {
             socket.on('error', cleanupConnections);
             socket.on('close', () => cleanupConnections());
         }
     }
 
-    private relayFromBasestation(data: Buffer, source: net.Socket, destination: net.Socket): void {
+    private relayFromBasestation(data: Buffer, source: net.Socket, destination: net.Socket, pacer?: RtpPacer): void {
         this.pending = this.pending.length ? Buffer.concat([this.pending, data]) : data;
         let media: Buffer[] = [];
         const relayMedia = () => {
@@ -152,11 +159,18 @@ export class ArloLocalStreamProxy {
                 relayMedia();
                 this.relay(message, source, destination, false);
             }
-            else if (!this.isBeforeFirstKeyframe(message)) {
+            else if (this.isBeforeFirstKeyframe(message)) {
+                continue;
+            }
+            else if (pacer) {
+                pacer.push(message);
+            }
+            else {
                 media.push(message);
             }
         }
         relayMedia();
+        pacer?.release();
     }
 
     private messageLength(data: Buffer): number {
@@ -211,7 +225,8 @@ export class ArloLocalStreamProxy {
 
     private relay(data: Buffer, source: net.Socket, destination: net.Socket, fromRebroadcast: boolean): void {
         const writeAndDrain = (chunk: Buffer) => {
-            if (!destination.write(chunk)) {
+            const draining = destination.writableNeedDrain;
+            if (!destination.write(chunk) && !draining) {
                 source.pause();
                 destination.once('drain', () => source.resume());
             }
@@ -283,7 +298,15 @@ export class ArloLocalStreamProxy {
             if (value.includes('rtsp://'))
                 msg.setHeader(key, value.replace(/rtsp:\/\/[^/\s]+/g, local));
         }
+        this.readClockRates(msg);
         this.stripStaleParameterSets(msg);
+    }
+
+    private readClockRates(msg: RTSPMessage): void {
+        if (!/application\/sdp/i.test(msg.getHeader('Content-Type') ?? ''))
+            return;
+        for (const [, payloadType, clockRate] of msg.body.toString('latin1').matchAll(/^a=rtpmap:(\d+) [^/\s]+\/(\d+)/gm))
+            this.clockRates.set(Number(payloadType), Number(clockRate));
     }
 
     private stripStaleParameterSets(msg: RTSPMessage): void {
