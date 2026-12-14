@@ -127,8 +127,8 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
         local_stream_pacing: {
             group: 'General',
             title: 'Local Stream Pacing',
-            description: 'The basestation sends Local RTSP video in bursts about every half second, so live views look choppy. '
-                + 'This paces the stream by its RTP timestamps, holding packets only as long as the bursts need (usually under half a second).',
+            description: 'Smooths Local RTSP video, which the basestation sends in bursts about every half second, so live views play evenly. '
+                + 'Adds about a quarter second of delay, at most 0.8 s. Takes effect the next time the stream starts.',
             type: 'boolean',
             onGet: async () => ({ hide: !this.hasLocalLiveStreaming }),
         },

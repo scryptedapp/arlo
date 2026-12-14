@@ -225,7 +225,8 @@ export class ArloLocalStreamProxy {
 
     private relay(data: Buffer, source: net.Socket, destination: net.Socket, fromRebroadcast: boolean): void {
         const writeAndDrain = (chunk: Buffer) => {
-            if (!destination.write(chunk)) {
+            const draining = destination.writableNeedDrain;
+            if (!destination.write(chunk) && !draining) {
                 source.pause();
                 destination.once('drain', () => source.resume());
             }
