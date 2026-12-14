@@ -4,7 +4,7 @@ import { ArloDeviceBase } from './base';
 import type { ArloCamera } from './camera';
 import type { ArloDevice } from './client';
 import type { ArloProvider } from './provider';
-import { sleep, TimeoutError, withTimeout } from './util';
+import { Deferred, sleep, TimeoutError, withTimeout } from './util';
 import {
     ArloIntercomSIPSessionControl,
     ArloIntercomSIPSignalingSession,
@@ -13,7 +13,7 @@ import {
 } from './webrtc_sip';
 
 export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel {
-    private activeSignalingSessions = new Set<ArloIntercomSIPSignalingSession | ArloIntercomWebRTCSignalingSession>();
+    private activeSignalingSessions = new Map<ArloIntercomSIPSignalingSession | ArloIntercomWebRTCSignalingSession, Deferred<void>>();
 
     constructor(nativeId: string, arloDevice: ArloDevice, arloBasestation: ArloDevice, arloProperties: Record<string, any>,
         provider: ArloProvider, public camera: ArloCamera) {
@@ -28,8 +28,10 @@ export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel 
     async endTalk(): Promise<void> {
         const sessions = [...this.activeSignalingSessions];
         this.activeSignalingSessions.clear();
-        for (const session of sessions)
+        for (const [session, ready] of sessions) {
+            await ready.promise;
             await session.close().catch(e => this.logger.debug(`Could not close a talk session: ${e}`));
+        }
     }
 
     getApplicableInterfaces(): string[] {
@@ -45,7 +47,8 @@ export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel 
         const sessionType = this.camera.usesSipPushToTalk ? 'SIP' : 'WebRTC';
         this.logger.debug(`Using ${sessionType} for intercom session.`);
         const pluginSession = this.camera.usesSipPushToTalk ? new ArloIntercomSIPSignalingSession(this) : new ArloIntercomWebRTCSignalingSession(this);
-        this.activeSignalingSessions.add(pluginSession);
+        const ready = new Deferred<void>();
+        this.activeSignalingSessions.set(pluginSession, ready);
         const onEnd = () => this.activeSignalingSessions.delete(pluginSession);
         try {
             if (this.camera.webrtcStreamActive)
@@ -85,12 +88,12 @@ export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel 
                 await pluginSession.setRemoteDescription(scryptedOffer);
                 this.logger.debug('Waiting for local description to be set by plugin session.');
                 const deadline = Date.now() + 10_000;
-                while (!pluginSession.answer && !pluginSession.closed && Date.now() < deadline)
+                while (!pluginSession.answer && this.activeSignalingSessions.has(pluginSession) && Date.now() < deadline)
                     await sleep(100);
                 if (!pluginSession.answer)
-                    throw new Error(pluginSession.closed
-                        ? 'The intercom session closed before Arlo answered.'
-                        : 'Arlo did not answer the intercom within 10 seconds.');
+                    throw new Error(this.activeSignalingSessions.has(pluginSession)
+                        ? 'Arlo did not answer the intercom within 10 seconds.'
+                        : 'The intercom session closed before Arlo answered.');
                 this.logger.debug(`Setting remote description with answer: ${pluginSession.answer.sdp}`);
                 await scryptedSession.setRemoteDescription(pluginSession.answer, scryptedSetup);
                 this.logger.debug('WebRTC signaling session established.');
@@ -122,6 +125,9 @@ export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel 
             await pluginSession.close().catch(() => { });
             this.logger.error(`Failed to start ${sessionType} signaling session:`, e);
             throw e;
+        }
+        finally {
+            ready.resolve();
         }
     }
 

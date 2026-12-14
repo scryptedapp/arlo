@@ -79,7 +79,7 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
     private lastSnapshot?: MediaObject;
     private lastSnapshotTime = 0;
     private lastSnapshotUrl = '';
-    private intercomActive = false;
+    private activeTalk?: symbol;
     private ptzStopTimer?: NodeJS.Timeout;
     private skipPrebufferOnFirstAutoSnapshot = true;
     private snapshotLock = new AsyncLock();
@@ -175,7 +175,7 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
         await this.svss?.close().catch(() => { });
         for (const ptzSwitch of this.ptzSwitches.values())
             await ptzSwitch.close().catch(() => { });
-        this.intercomActive = false;
+        this.activeTalk = undefined;
         this.speaker = undefined;
         await super.close();
     }
@@ -917,13 +917,16 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
     }
 
     async startIntercom(media: MediaObject): Promise<void> {
+        const talk = this.activeTalk = Symbol('talk');
         try {
             this.speaker ??= this.getIntercom().speaker();
             await this.speaker.startIntercom(media);
-            this.intercomActive = true;
+            if (!this.activeTalk)
+                await this.getIntercom().endTalk();
         }
         catch (e) {
-            this.intercomActive = false;
+            if (this.activeTalk === talk)
+                this.activeTalk = undefined;
             this.logger.error(`Talk failed: ${e?.message ?? e}`);
             this.logger.debug('Error in startIntercom:', e);
             throw e;
@@ -931,11 +934,11 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
     }
 
     async stopIntercom(): Promise<void> {
-        if (!this.intercomActive) {
+        if (!this.activeTalk) {
             this.logger.debug('Intercom is not active, nothing to stop.');
             return;
         }
-        this.intercomActive = false;
+        this.activeTalk = undefined;
         try {
             this.speaker ??= this.getIntercom().speaker();
             await this.speaker.stopIntercom().catch(e =>
