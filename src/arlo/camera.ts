@@ -156,6 +156,9 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
             json: true,
             defaultValue: [],
         },
+        led_property: {
+            hide: true,
+        },
     });
 
     async close(): Promise<void> {
@@ -186,11 +189,11 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
                         this.batteryLevel = this.arloProperties.batteryLevel;
                     this.chargeState = this.wiredToPower ? ChargeState.Charging : ChargeState.NotCharging;
                 }
-                if (this.ledProperty)
-                    this.on = !!this.arloProperties[this.ledProperty];
+                this.startLedSubscription(this.arloProperties);
                 this.deviceState = this.arloProperties.connectionState ?? 'unavailable';
                 this.activityState = this.arloProperties.activityState ?? 'unavailable';
-                this.brightness = ARLO_TO_SCRYPTED_BRIGHTNESS[this.arloProperties.brightness ?? 0];
+                if (this.arloProperties.brightness !== undefined)
+                    this.brightness = ARLO_TO_SCRYPTED_BRIGHTNESS[this.arloProperties.brightness];
                 if (this.hasPanTiltZoom)
                     this.refreshPtzPresets(signal);
                 this.startAutoSnapshot();
@@ -202,6 +205,17 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
             }
         }
         this.logger.error('Delayed init exceeded iteration limit for ArloCamera, giving up.');
+    }
+
+    private startLedSubscription(properties: Record<string, any>): void {
+        const ledProperty = this.ledProperty;
+        if (!ledProperty)
+            return;
+        this.storageSettings.values.led_property = ledProperty;
+        if (ledProperty in properties)
+            this.on = !!properties[ledProperty];
+        this.createOrRegisterEventSubscription('led_subscription', () =>
+            this.provider.arlo.subscribeToPropertyEvents(this.arloDevice, ledProperty, enabled => this.on = enabled));
     }
 
     private startEventSubscriptions(): void {
@@ -224,10 +238,6 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
         if (this.hasBattery)
             this.createOrRegisterEventSubscription('battery_subscription', () =>
                 this.provider.arlo.subscribeToPropertyEvents(this.arloDevice, 'batteryLevel', level => this.batteryLevel = level));
-        const ledProperty = this.ledProperty;
-        if (ledProperty)
-            this.createOrRegisterEventSubscription('led_subscription', () =>
-                this.provider.arlo.subscribeToPropertyEvents(this.arloDevice, ledProperty, enabled => this.on = enabled));
         this.createOrRegisterEventSubscription('brightness_subscription', () =>
             this.provider.arlo.subscribeToPropertyEvents(this.arloDevice, 'brightness',
                 brightness => this.brightness = ARLO_TO_SCRYPTED_BRIGHTNESS[brightness]));
@@ -436,7 +446,8 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
 
     async refreshDevice(): Promise<void> {
         try {
-            this.arloProperties = await this.provider.getDeviceProperties(this.arloBasestation, this.arloDevice);
+            const properties = await this.provider.getDeviceProperties(this.arloBasestation, this.arloDevice);
+            this.arloProperties = { ...this.arloProperties, ...properties };
             if (this.hasPanTiltZoom)
                 await this.refreshPtzPresets();
             for (const child of [this.light, this.svss, this.svss?.siren, this.intercom, ...this.ptzSwitches.values()])
@@ -444,6 +455,7 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
                     child.arloProperties = this.arloProperties;
             for (const manifest of [this.getDeviceManifest(), ...this.getBuiltinChildDeviceManifests()])
                 await sdk.deviceManager.onDeviceDiscovered(manifest);
+            this.startLedSubscription(properties);
             this.logger.debug('Camera and children refreshed and updated in Scrypted.');
         }
         catch (e) {
@@ -462,7 +474,9 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
     get ledProperty(): 'idleLedEnable' | 'chargeNotificationLedEnable' | undefined {
         if (this.hasStatusLight)
             return 'idleLedEnable';
-        return this.hasProperty('chargeNotificationLedEnable') ? 'chargeNotificationLedEnable' : undefined;
+        if (this.hasProperty('chargeNotificationLedEnable'))
+            return 'chargeNotificationLedEnable';
+        return this.registered ? this.storageSettings.values.led_property : undefined;
     }
 
     get wiredToPower(): boolean {
