@@ -664,28 +664,25 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
             this.ownStream = undefined;
     }
 
-    checkAvailable(purpose: string): Promise<void> {
-        const live = this.provider.arlo.triggerProperties(this.arloBasestation, this.arloDevice, { timeout: 2_000 })
-            .then(properties => Object.assign(this.arloProperties ?? {}, properties));
-        live.catch(() => { });
-        const known = this.unavailableReason(this.arloProperties);
-        if (known)
-            throw new Error(`${known}, so it cannot ${purpose}.`);
-        return live.then(properties => {
-            const reason = this.unavailableReason(properties);
-            if (reason)
-                throw new Error(`${reason}, so it cannot ${purpose}.`);
-        }, e => {
+    async checkAvailable(purpose: string): Promise<void> {
+        try {
+            const properties = await this.provider.arlo.triggerProperties(this.arloBasestation, this.arloDevice, { timeout: 2_000 });
+            this.arloProperties = Object.assign(this.arloProperties ?? {}, properties);
+        }
+        catch (e) {
             if (!(e instanceof TimeoutError || e instanceof TransientRequestError))
                 throw new Error(`Arlo refused to ${purpose}: ${e.message}`);
-        });
+        }
+        if (this.unavailableReason)
+            throw new Error(`${this.unavailableReason}, so it cannot ${purpose}.`);
     }
 
-    private unavailableReason(properties: Record<string, any>): string | undefined {
-        if (properties?.privacyActive)
+    get unavailableReason(): string | undefined {
+        if (this.arloProperties?.privacyActive)
             return 'The camera is in privacy mode';
-        if (properties?.connectionState && properties.connectionState !== 'available')
-            return `The camera is unavailable (${properties.connectionState})`;
+        const state = this.arloProperties?.connectionState;
+        if (state && state !== 'available')
+            return `The camera is unavailable (${state})`;
     }
 
     private async waitForConnection(purpose: string): Promise<void> {
