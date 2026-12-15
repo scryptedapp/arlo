@@ -226,9 +226,9 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
 
     private startLedSubscription(properties: Record<string, any>): void {
         const ledProperty = this.ledProperty;
+        this.storageSettings.values.led_property = ledProperty;
         if (!ledProperty)
             return;
-        this.storageSettings.values.led_property = ledProperty;
         if (ledProperty in properties)
             this.on = !!properties[ledProperty];
         this.createOrRegisterEventSubscription('led_subscription', () =>
@@ -485,14 +485,20 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
     }
 
     get hasStatusLight(): boolean {
-        return this.hasCapability('StatusLight') && this.hasProperty('idleLedEnable');
+        return this.hasCapability('StatusLight');
+    }
+
+    get hasChargeNotificationLed(): boolean {
+        return this.hasCapability('chargeFullIndicator', 'PowerSource', 'Battery');
     }
 
     get ledProperty(): 'idleLedEnable' | 'chargeNotificationLedEnable' | undefined {
         if (this.hasStatusLight)
             return 'idleLedEnable';
-        if (this.hasProperty('chargeNotificationLedEnable'))
+        if (this.hasChargeNotificationLed)
             return 'chargeNotificationLedEnable';
+        if (this.arloCapabilities?.Capabilities)
+            return undefined;
         return this.registered ? this.storageSettings.values.led_property : undefined;
     }
 
@@ -1209,7 +1215,7 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
 
     private async setLed(on: boolean): Promise<void> {
         const arlo = this.provider.arlo;
-        const statusLight = this.hasStatusLight;
+        const statusLight = this.ledProperty === 'idleLedEnable';
         try {
             if (statusLight)
                 await arlo.setStatusLight(this.arloBasestation, this.arloDevice, on);
