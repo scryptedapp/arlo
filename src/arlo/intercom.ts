@@ -4,12 +4,13 @@ import { ArloDeviceBase } from './base';
 import type { ArloCamera } from './camera';
 import type { ArloDevice } from './client';
 import type { ArloProvider } from './provider';
-import { Deferred, sleep, TimeoutError, withTimeout } from './util';
+import { Deferred, sleep } from './util';
 import {
     ArloIntercomSIPSessionControl,
     ArloIntercomSIPSignalingSession,
     ArloIntercomWebRTCSessionControl,
     ArloIntercomWebRTCSignalingSession,
+    createOfferWithCandidates,
 } from './webrtc_sip';
 
 export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel {
@@ -74,16 +75,7 @@ export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel 
                         this.logger.error('Error sending ICE candidate:', e);
                     }
                 };
-                let scryptedOffer: RTCSessionDescriptionInit;
-                try {
-                    scryptedOffer = await withTimeout(scryptedSession.createLocalDescription('offer', scryptedSetup, sendIceCandidate), 3_000);
-                }
-                catch (e) {
-                    if (!(e instanceof TimeoutError))
-                        throw e;
-                    this.logger.warn('Timeout waiting for ICE candidates, falling back to ignore trickle.');
-                    scryptedOffer = await scryptedSession.createLocalDescription('offer', scryptedSetup, async () => { });
-                }
+                const scryptedOffer = await scryptedSession.createLocalDescription('offer', scryptedSetup, sendIceCandidate);
                 this.logger.debug(`Setting local description with offer: ${scryptedOffer.sdp}`);
                 await pluginSession.setRemoteDescription(scryptedOffer);
                 this.logger.debug('Waiting for local description to be set by plugin session.');
@@ -100,16 +92,7 @@ export class ArloIntercom extends ArloDeviceBase implements RTCSignalingChannel 
                 this.camera.logger.info(`Talk started over push-to-talk; Arlo answered in ${Date.now() - started} ms.`);
                 return new ArloIntercomWebRTCSessionControl(pluginSession, onEnd);
             }
-            let scryptedOffer: RTCSessionDescriptionInit;
-            try {
-                scryptedOffer = await withTimeout(scryptedSession.createLocalDescription('offer', scryptedSetup, undefined), 3_000);
-            }
-            catch (e) {
-                if (!(e instanceof TimeoutError))
-                    throw e;
-                this.logger.warn('Timeout waiting for ICE candidates, falling back to ignore trickle.');
-                scryptedOffer = await scryptedSession.createLocalDescription('offer', scryptedSetup, async () => { });
-            }
+            const scryptedOffer = await createOfferWithCandidates(scryptedSession, scryptedSetup);
             this.logger.debug(`Setting local description with offer: ${scryptedOffer.sdp}`);
             await available;
             await pluginSession.setRemoteDescription(scryptedOffer);
