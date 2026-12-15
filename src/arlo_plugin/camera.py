@@ -632,24 +632,7 @@ class ArloCamera(ArloDeviceBase, Settings, Camera, VideoCamera, Brightness, Obje
         }
         plugin_setup = {}
 
-        # in this section, we are giving the scrypted consumer a maximum of 3s to gather all
-        # candidates. if a timeout occurs, call createLocalDescription again to fetch the
-        # currentlly available SDP.
-        # for a client like Chrome, gathering candidates could take a long time since it can
-        # take 40s for bad candidates to time out. Chrome is not opposed to creating another
-        # description, so we can do that.
-        # for a client like werift, creating another description causes problems when reading
-        # arlo's SDP, but since werift candidate gathering is fast, we assume that it will finish
-        # within our timeout window.
-        try:
-            scrypted_offer = await asyncio.wait_for(
-                scrypted_session.createLocalDescription("offer", scrypted_setup),
-                timeout=3
-            )
-        except asyncio.TimeoutError:
-            async def ignore_trickle(c):
-                pass
-            scrypted_offer = await scrypted_session.createLocalDescription("offer", scrypted_setup, ignore_trickle)
+        scrypted_offer = await self.create_offer_with_candidates(scrypted_session, scrypted_setup)
 
         scrypted_offer['sdp'] = self.parse_sdp(scrypted_offer['sdp'])
 
@@ -660,6 +643,49 @@ class ArloCamera(ArloDeviceBase, Settings, Camera, VideoCamera, Brightness, Obje
         await scrypted_session.setRemoteDescription(plugin_answer, scrypted_setup)
 
         return ArloCameraRTCSessionControl(plugin_session)
+
+    async def create_offer_with_candidates(self, scrypted_session, scrypted_setup) -> dict:
+        # ask the scrypted consumer for one offer and collect its candidates as they are gathered,
+        # sending the offer once they have been quiet for 1s (at most 5s), with the candidates added.
+        # asking the same session for another offer adds another audio and video transceiver
+        # (werift), which arlo refuses, and the answer no longer matches the offer.
+        candidates = []
+        started = time.monotonic()
+        last_candidate = started
+
+        async def collect_candidate(candidate):
+            nonlocal last_candidate
+            candidates.append(candidate)
+            last_candidate = time.monotonic()
+
+        offer = await scrypted_session.createLocalDescription("offer", scrypted_setup, collect_candidate)
+        known = "a=candidate:" in offer["sdp"]
+        while time.monotonic() - started < 5 and not ((known or candidates) and time.monotonic() - last_candidate >= 1):
+            await asyncio.sleep(0.05)
+
+        eol = "\r\n" if "\r\n" in offer["sdp"] else "\n"
+        header, *sections = [re.split(r"\r?\n", section) for section in re.split(r"\r?\n(?=m=)", offer["sdp"])]
+        mids = [next((line[len("a=mid:"):] for line in section if line.startswith("a=mid:")), None) for section in sections]
+        for candidate in candidates:
+            if not candidate or not candidate.get("candidate"):
+                continue
+            mid = candidate.get("sdpMid")
+            index = mids.index(mid) if mid is not None and mid in mids else candidate.get("sdpMLineIndex")
+            if index is None or not 0 <= index < len(sections):
+                continue
+            section = sections[index]
+            line = "a=" + re.sub(r"^a=", "", candidate["candidate"])
+            if line in section:
+                continue
+            last = max((i for i, l in enumerate(section) if l.startswith("a=candidate:")), default=-1)
+            if last < 0:
+                last = next((i for i, l in enumerate(section) if l.startswith("c=")), -1)
+            section.insert(last + 1, line)
+
+        sdp = eol.join(eol.join(lines) for lines in [header, *sections])
+        if "a=candidate:" not in sdp:
+            raise Exception("No ICE candidates were gathered for the WebRTC offer.")
+        return {**offer, "sdp": sdp}
 
     def parse_sdp(self, sdp):
         lines = sdp.split('\n')
