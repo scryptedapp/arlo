@@ -59,6 +59,15 @@ const ARLO_TO_SCRYPTED_BRIGHTNESS: Record<number, number> = Object.fromEntries(
 
 class SourceUnavailable extends Error { }
 
+function videoCodecName(codec: unknown): 'h264' | 'h265' | undefined {
+    const name = String(codec ?? '').toLowerCase().replace(/[.\s_-]/g, '');
+    if (name === 'h264' || name === 'avc')
+        return 'h264';
+    if (name === 'h265' || name === 'hevc')
+        return 'h265';
+    return undefined;
+}
+
 async function isViewerSession(session: RTCSignalingSession): Promise<boolean> {
     const options: RTCSignalingOptions | undefined = typeof session.options === 'object'
         ? session.options
@@ -560,12 +569,24 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
     }
 
     get cloudStreamingVideoCodec(): string {
-        const codecs = this.localLiveStreamingCodecList.map(codec => String(codec).toLowerCase().replace('.', ''));
-        if (codecs.includes('h264') || codecs.includes('avc'))
-            return 'h264';
-        if (codecs.includes('h265') || codecs.includes('hevc'))
+        const codecs = new Set(this.localLiveStreamingCodecList.map(videoCodecName).filter(codec => codec !== undefined));
+        const cloud = this.getCapability('CloudStreaming', 'Streaming')?.codec ?? {};
+        const cloudOptions = Array.isArray(cloud.options) ? cloud.options.map(videoCodecName) : [];
+        if (videoCodecName(cloud.default) === 'h265' && cloudOptions.includes('h265') && codecs.has('h265'))
             return 'h265';
+        if (codecs.size && this.privacyZoneFrameWidth > 1920)
+            return 'h265';
+        if (codecs.size === 1)
+            return [...codecs][0];
         return 'h264';
+    }
+
+    private get privacyZoneFrameWidth(): number {
+        const zoneTypes = this.getCapability('PrivacyZones')?.ZoneTypes;
+        if (!Array.isArray(zoneTypes))
+            return 0;
+        const widths = zoneTypes.flatMap(zoneType => Object.values(zoneType ?? {}).map((zone: any) => zone?.width));
+        return Math.max(0, ...widths.filter(width => Number.isInteger(width)));
     }
 
     get localLiveStreamingCodecList(): string[] {
