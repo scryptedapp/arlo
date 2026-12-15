@@ -142,6 +142,8 @@ export class Request {
     timeout = 10;
     maxRetries = 3;
     session: Session;
+    private inFlight = new Map<Session, number>();
+    private retiring = new Set<Session>();
 
     private constructor(private impers: Impers, public provider: ArloProvider, private logger: Logger) {
         this.errorManager = provider.errorManager;
@@ -152,15 +154,54 @@ export class Request {
         return new Request(await loadCheckedImpers(), provider, logger);
     }
 
-    private initializeSession(): Session {
+    private initializeSession(from?: Session): Session {
         this.logger.debug(`Impersonating ${BROWSER.target}`);
-        return new this.impers.Session({ impersonate: BROWSER.target });
+        return new this.impers.Session({
+            impersonate: BROWSER.target,
+            maxConnections: 100,
+            maxHostConnections: 6,
+            ...(from ? { cookies: from.cookies.clone(), headers: from.headers } : {}),
+        });
     }
 
     async renew(): Promise<void> {
         const previous = this.session;
         this.session = this.initializeSession();
-        await previous.close().catch(() => { });
+        await this.retire(previous);
+    }
+
+    private replaceAfterTimeout(timedOut: Session): void {
+        if (timedOut !== this.session)
+            return;
+        this.logger.warn('An Arlo Cloud request timed out. Opening new connections for the next requests.');
+        this.session = this.initializeSession(timedOut);
+        void this.retire(timedOut);
+    }
+
+    private async retire(session: Session): Promise<void> {
+        if (this.inFlight.has(session)) {
+            this.retiring.add(session);
+            return;
+        }
+        await session.close().catch(() => { });
+    }
+
+    private async send(session: Session, ...args: Parameters<Session['request']>): ReturnType<Session['request']> {
+        this.inFlight.set(session, (this.inFlight.get(session) ?? 0) + 1);
+        try {
+            return await session.request(...args);
+        }
+        finally {
+            const left = (this.inFlight.get(session) ?? 1) - 1;
+            if (left > 0) {
+                this.inFlight.set(session, left);
+            }
+            else {
+                this.inFlight.delete(session);
+                if (this.retiring.delete(session))
+                    void session.close().catch(() => { });
+            }
+        }
     }
 
     genEventId(): string {
@@ -197,9 +238,10 @@ export class Request {
 
         for (let attempt = 0; attempt < this.maxRetries; attempt++) {
             const backoff = 2 ** attempt;
+            const session = this.session;
             try {
                 this.errorManager.beforeRequest(method, url, { suppressRestartOn401 });
-                const response = await this.session.request(method, url, {
+                const response = await this.send(session, method, url, {
                     params: method === 'GET' ? params as Record<string, string> : undefined,
                     json: method === 'POST' || method === 'PUT' ? params : undefined,
                     headers,
@@ -244,6 +286,8 @@ export class Request {
                     }
                     throw e;
                 }
+                if (e instanceof this.impers.Timeout)
+                    this.replaceAfterTimeout(session);
                 if (e instanceof this.impers.RequestException) {
                     if (attempt < this.maxRetries - 1) {
                         this.logger.warn(`Network error ${method} ${url}: ${e.message}. Backoff ${backoff}s.`);
@@ -283,6 +327,9 @@ export class Request {
     }
 
     async close(): Promise<void> {
+        const retiring = [...this.retiring];
+        this.retiring.clear();
+        await Promise.all(retiring.map(session => session.close().catch(() => { })));
         await this.session.close();
     }
 }
