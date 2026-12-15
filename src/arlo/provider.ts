@@ -36,6 +36,7 @@ const DEVICE_TYPE_ARLOQS = 'arloqs';
 const DEVICE_TYPE_DOORBELL = 'doorbell';
 
 const MFA_STRATEGIES = ['Manual', 'IMAP'];
+const MAX_LOGIN_REFRESH_MINUTES = 110;
 
 type RestartScope = 'plugin' | 'restart' | 'relogin' | 'refresh_login_loop' | 'event_stream';
 
@@ -134,7 +135,7 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
         event_stream_refresh_interval: {
             group: 'General',
             title: 'Refresh Event Stream Interval',
-            description: 'Interval, in minutes, to refresh the underlying event stream connection to Arlo Cloud. A value of 0 disables this feature.',
+            description: 'Interval, in minutes, to refresh the underlying event stream connection to Arlo Cloud. A value of 0 disables this feature. The plugin also logs in to Arlo Cloud again at this interval, or every 90 minutes when it is 0, and never more than 110 minutes apart, because Arlo ends a login after two hours.',
             type: 'number',
             defaultValue: 90,
         },
@@ -707,7 +708,7 @@ export class ArloProvider extends ScryptedDeviceBase implements DeviceProvider, 
         const hardInterval = 14 * 24 * 60 * 60_000;
         let elapsed = 0;
         while (true) {
-            const minutes = this.eventStreamRefreshInterval > 0 ? this.eventStreamRefreshInterval : 90;
+            const minutes = Math.min(MAX_LOGIN_REFRESH_MINUTES, this.eventStreamRefreshInterval > 0 ? this.eventStreamRefreshInterval : 90);
             const interval = Math.max(60_000, minutes * 60_000 + Math.round((Math.random() * 600 - 300) * 1000));
             const wait = Math.min(interval, hardInterval - elapsed);
             await sleep(wait, signal);
