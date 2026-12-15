@@ -51,7 +51,7 @@ import type { ArloProvider } from './provider';
 import { ArloPtzSwitch } from './ptz';
 import { abortable, AsyncLock, sleep, TimeoutError, TransientRequestError, withTimeout } from './util';
 import { ArloSirenVirtualSecuritySystem } from './vss';
-import { ArloCameraWebRTCSessionControl, ArloCameraWebRTCSignalingSession } from './webrtc_sip';
+import { ArloCameraWebRTCSessionControl, ArloCameraWebRTCSignalingSession, createOfferWithCandidates } from './webrtc_sip';
 
 const SCRYPTED_TO_ARLO_BRIGHTNESS: Record<number, number> = { 0: -2, 25: -1, 50: 0, 75: 1, 100: 2 };
 const ARLO_TO_SCRYPTED_BRIGHTNESS: Record<number, number> = Object.fromEntries(
@@ -1160,16 +1160,7 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
                     video: { direction: 'recvonly' },
                     configuration: { iceServers: session.iceServers, iceCandidatePoolSize: 0 },
                 };
-                let offer: RTCSessionDescriptionInit;
-                try {
-                    offer = await withTimeout(scryptedSession.createLocalDescription('offer', setup, undefined), 3_000);
-                }
-                catch (e) {
-                    if (!(e instanceof TimeoutError))
-                        throw e;
-                    this.logger.warn('Timeout waiting for ICE candidates, falling back to ignore trickle.');
-                    offer = await scryptedSession.createLocalDescription('offer', setup, async () => { });
-                }
+                const offer = await createOfferWithCandidates(scryptedSession, setup);
                 await available;
                 await session.setRemoteDescription(offer);
                 const answer = await session.createLocalDescription();

@@ -1,4 +1,4 @@
-import type { RTCSessionControl, RTCSignalingSession } from '@scrypted/sdk';
+import type { RTCAVSignalingSetup, RTCSessionControl, RTCSignalingSession } from '@scrypted/sdk';
 
 import type { ArloDeviceBase } from './base';
 import type { ArloCamera } from './camera';
@@ -7,11 +7,45 @@ import type { ArloDevice, Unsubscribe } from './client';
 import type { ArloIntercom } from './intercom';
 import type { Logger } from './logging';
 import type { ArloProvider } from './provider';
+import { sleep } from './util';
 
 export interface IceServer {
     urls: string[];
     username?: string;
     credential?: string;
+}
+
+export async function createOfferWithCandidates(session: RTCSignalingSession, setup: RTCAVSignalingSetup): Promise<RTCSessionDescriptionInit> {
+    const candidates: RTCIceCandidateInit[] = [];
+    const started = Date.now();
+    let lastCandidate = started;
+    const offer = await session.createLocalDescription('offer', setup, async candidate => {
+        candidates.push(candidate);
+        lastCandidate = Date.now();
+    });
+    const known = offer.sdp?.includes('a=candidate:') ?? false;
+    while (Date.now() - started < 5_000 && !((known || candidates.length) && Date.now() - lastCandidate >= 1_000))
+        await sleep(50);
+    const eol = offer.sdp?.includes('\r\n') ? '\r\n' : '\n';
+    const [header, ...sections] = (offer.sdp ?? '').split(/\r?\n(?=m=)/).map(section => section.split(/\r?\n/));
+    const mids = sections.map(section => section.find(line => line.startsWith('a=mid:'))?.slice(6));
+    for (const candidate of candidates) {
+        if (!candidate?.candidate)
+            continue;
+        const index = mids.indexOf(candidate.sdpMid ?? undefined);
+        const section = sections[index >= 0 ? index : candidate.sdpMLineIndex ?? -1];
+        if (!section)
+            continue;
+        const line = `a=${candidate.candidate.replace(/^a=/, '')}`;
+        if (section.includes(line))
+            continue;
+        const last = section.map(line => line.startsWith('a=candidate:')).lastIndexOf(true);
+        section.splice(last >= 0 ? last + 1 : section.findIndex(line => line.startsWith('c=')) + 1, 0, line);
+    }
+    const sdp = [header, ...sections].map(lines => lines.join(eol)).join(eol);
+    if (!sdp.includes('a=candidate:'))
+        throw new Error('No ICE candidates were gathered for the WebRTC offer.');
+    return { ...offer, sdp };
 }
 
 export class BaseArloSignalingSession {
