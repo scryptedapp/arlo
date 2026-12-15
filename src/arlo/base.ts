@@ -83,8 +83,6 @@ export class ArloDeviceBase extends ScryptedDeviceBase {
         }
         catch (e) {
             this.logger.warn(`Could not load device capabilities and smart features: ${e}`);
-            this.arloCapabilities = {};
-            this.arloSmartFeatures = {};
         }
     }
 
@@ -109,7 +107,7 @@ export class ArloDeviceBase extends ScryptedDeviceBase {
         const modelId = this.arloDevice.modelId ?? '';
         const hwVersion = String(this.arloProperties?.hwVersion ?? '').replaceAll(modelId, '').replaceAll('er', '').replaceAll('r', '');
         const info = this.nativeId.endsWith('mvss') ? infoOverrides : {
-            model: `${modelId} ${hwVersion}`.trim(),
+            model: hwVersion || !this.registered ? `${modelId} ${hwVersion}`.trim() : this.info?.model ?? modelId,
             manufacturer: 'Arlo',
             firmware: this.arloDevice.firmwareVersion,
             serialNumber: this.arloDevice.deviceId,
