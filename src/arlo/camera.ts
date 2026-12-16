@@ -793,6 +793,8 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
         catch (e) {
             if (e instanceof SourceUnavailable)
                 this.logger.debug(`${label} snapshot skipped: ${e.message}`);
+            else if (source === 'prebuffer')
+                this.logger.warn(`${label} snapshot failed, trying the next source: ${e}`);
             else
                 this.logger.error(`${label} snapshot failed: ${e}`);
             return false;
@@ -820,7 +822,11 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
         const prebufferId = msos?.find(mso => 'prebuffer' in mso)?.id;
         if (!prebufferId)
             throw new SourceUnavailable('no prebuffer or running Rebroadcast stream');
-        const media = await device.getVideoStream({ id: prebufferId, refresh: false });
+        const media = await device.getVideoStream({ id: prebufferId, refresh: false }).catch(e => {
+            if (String(e?.message ?? e).includes('RequestMediaStreamOptions.refresh === false'))
+                throw new SourceUnavailable('no running Rebroadcast stream');
+            throw e;
+        });
         if (!media)
             throw new Error('No MediaObject received from Scrypted Prebuffer');
         const buffer = await sdk.mediaManager.convertMediaObjectToBuffer(media, 'image/jpeg');
