@@ -489,7 +489,8 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
     }
 
     get hasChargeNotificationLed(): boolean {
-        return this.hasCapability('chargeFullIndicator', 'PowerSource', 'Battery');
+        return this.hasCapability('chargeFullIndicator', 'PowerSource', 'Battery')
+            && (this.getCapability('Battery', 'PowerSource')?.indicatorVisible ?? true);
     }
 
     get ledProperty(): 'idleLedEnable' | 'chargeNotificationLedEnable' | undefined {
@@ -539,7 +540,7 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
     }
 
     get hasNightlight(): boolean {
-        return this.hasCapability('Nightlight');
+        return this.hasCapability('NightLight');
     }
 
     get hasSiren(): boolean {
