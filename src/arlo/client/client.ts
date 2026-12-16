@@ -678,6 +678,15 @@ export class ArloClient {
         });
     }
 
+    subscribeToSirenEvents(basestation: ArloDevice, camera: ArloDevice | undefined, callback: (state: string) => void): Unsubscribe {
+        const resources = camera ? [`siren/${camera.deviceId}`, `cameras/${camera.deviceId}`] : ['siren', 'basestation'];
+        const unsubscribes = resources.map(resource => this.events.listen(resource, [['is', 'sirenState']], event => {
+            if (event.properties && 'sirenState' in event.properties)
+                callback(event.properties.sirenState);
+        }, { fromId: camera ? undefined : basestation.deviceId }));
+        return () => unsubscribes.forEach(unsubscribe => unsubscribe());
+    }
+
     subscribeToDoorbellEvents(doorbell: ArloDevice, callback: (pressed: boolean) => void): Unsubscribe {
         let releaseTimer: NodeJS.Timeout | undefined;
         const unsubscribe = this.events.listen(`doorbells/${doorbell.deviceId}`, [['is', 'buttonPressed']], event => {

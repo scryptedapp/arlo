@@ -4,12 +4,35 @@ import { ArloDeviceBase } from './base';
 import { ArloBasestation } from './basestation';
 import type { ArloDevice } from './client';
 import type { ArloProvider } from './provider';
+import { sleep } from './util';
 import type { ArloSirenVirtualSecuritySystem } from './vss';
 
 export class ArloSiren extends ArloDeviceBase implements OnOff {
     constructor(nativeId: string, arloDevice: ArloDevice, arloBasestation: ArloDevice, arloProperties: Record<string, any>,
         provider: ArloProvider, public svss: ArloSirenVirtualSecuritySystem) {
         super(nativeId, arloDevice, arloBasestation, arloProperties, provider);
+    }
+
+    protected async delayedInit(signal: AbortSignal): Promise<void> {
+        await super.delayedInit(signal);
+        for (let attempt = 0; attempt < 100 && !this.registered; attempt++)
+            await sleep(100, signal);
+        this.updateState(this.arloProperties ?? {});
+        const camera = this.svss.parent instanceof ArloBasestation ? undefined : this.arloDevice;
+        this.createOrRegisterEventSubscription('siren_subscription', () =>
+            this.provider.arlo.subscribeToSirenEvents(this.arloBasestation, camera, state => this.updateState({ sirenState: state })));
+    }
+
+    updateState(properties: Record<string, any>): void {
+        const state = properties.sirenState;
+        if (state !== 'on' && state !== 'off')
+            return;
+        try {
+            this.on = state === 'on';
+        }
+        catch (e) {
+            this.logger.debug(`Could not set the siren state: ${e}`);
+        }
     }
 
     getApplicableInterfaces(): string[] {

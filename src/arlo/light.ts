@@ -14,11 +14,17 @@ export class ArloBaseLight extends ArloDeviceBase implements OnOff {
 
     protected async delayedInit(signal: AbortSignal): Promise<void> {
         await super.delayedInit(signal);
-        const on = this.reportedState(this.camera?.arloProperties ?? this.arloProperties ?? {});
-        if (typeof on !== 'boolean')
-            return;
         for (let attempt = 0; attempt < 100 && !this.registered; attempt++)
             await sleep(100, signal);
+        this.updateState(this.camera?.arloProperties ?? this.arloProperties ?? {});
+        this.createOrRegisterEventSubscription('light_subscription', () =>
+            this.provider.arlo.subscribeToPropertyEvents(this.arloDevice, this.lightProperty, value => this.updateState({ [this.lightProperty]: value })));
+    }
+
+    updateState(properties: Record<string, any>): void {
+        const on = this.reportedState(properties);
+        if (typeof on !== 'boolean')
+            return;
         try {
             this.on = on;
         }
@@ -53,6 +59,10 @@ export class ArloBaseLight extends ArloDeviceBase implements OnOff {
         }
     }
 
+    protected get lightProperty(): string {
+        return '';
+    }
+
     protected reportedState(properties: Record<string, any>): boolean | undefined {
         return undefined;
     }
@@ -63,6 +73,10 @@ export class ArloBaseLight extends ArloDeviceBase implements OnOff {
 }
 
 export class ArloSpotlight extends ArloBaseLight {
+    protected get lightProperty(): string {
+        return 'spotlight';
+    }
+
     protected reportedState(properties: Record<string, any>): boolean | undefined {
         return properties.spotlight?.enabled;
     }
@@ -75,6 +89,10 @@ export class ArloSpotlight extends ArloBaseLight {
 }
 
 export class ArloFloodlight extends ArloBaseLight {
+    protected get lightProperty(): string {
+        return 'floodlight';
+    }
+
     protected reportedState(properties: Record<string, any>): boolean | undefined {
         return properties.floodlight?.on;
     }
@@ -89,6 +107,10 @@ export class ArloFloodlight extends ArloBaseLight {
 export class ArloNightlight extends ArloBaseLight {
     constructor(nativeId: string, arloDevice: ArloDevice, arloProperties: Record<string, any>, provider: ArloProvider, camera?: ArloCamera) {
         super(nativeId, arloDevice, arloDevice, arloProperties, provider, camera);
+    }
+
+    protected get lightProperty(): string {
+        return 'nightLight';
     }
 
     protected reportedState(properties: Record<string, any>): boolean | undefined {

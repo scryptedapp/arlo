@@ -473,6 +473,8 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
             for (const manifest of [this.getDeviceManifest(), ...this.getBuiltinChildDeviceManifests()])
                 await sdk.deviceManager.onDeviceDiscovered(manifest);
             this.startLedSubscription(properties);
+            this.light?.updateState(properties);
+            this.svss?.siren?.updateState(properties);
             this.logger.debug('Camera and children refreshed and updated in Scrypted.');
         }
         catch (e) {
