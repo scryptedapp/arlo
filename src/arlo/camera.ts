@@ -226,9 +226,9 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
 
     private startLedSubscription(properties: Record<string, any>): void {
         const ledProperty = this.ledProperty;
+        this.storageSettings.values.led_property = ledProperty;
         if (!ledProperty)
             return;
-        this.storageSettings.values.led_property = ledProperty;
         if (ledProperty in properties)
             this.on = !!properties[ledProperty];
         this.createOrRegisterEventSubscription('led_subscription', () =>
@@ -473,6 +473,8 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
             for (const manifest of [this.getDeviceManifest(), ...this.getBuiltinChildDeviceManifests()])
                 await sdk.deviceManager.onDeviceDiscovered(manifest);
             this.startLedSubscription(properties);
+            this.light?.updateState(properties);
+            this.svss?.siren?.updateState(properties);
             this.logger.debug('Camera and children refreshed and updated in Scrypted.');
         }
         catch (e) {
@@ -485,14 +487,21 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
     }
 
     get hasStatusLight(): boolean {
-        return this.hasCapability('StatusLight') && this.hasProperty('idleLedEnable');
+        return this.hasCapability('StatusLight');
+    }
+
+    get hasChargeNotificationLed(): boolean {
+        return this.hasCapability('chargeFullIndicator', 'PowerSource', 'Battery')
+            && (this.getCapability('Battery', 'PowerSource')?.indicatorVisible ?? true);
     }
 
     get ledProperty(): 'idleLedEnable' | 'chargeNotificationLedEnable' | undefined {
         if (this.hasStatusLight)
             return 'idleLedEnable';
-        if (this.hasProperty('chargeNotificationLedEnable'))
+        if (this.hasChargeNotificationLed)
             return 'chargeNotificationLedEnable';
+        if (this.arloCapabilities?.Capabilities)
+            return undefined;
         return this.registered ? this.storageSettings.values.led_property : undefined;
     }
 
@@ -533,7 +542,7 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
     }
 
     get hasNightlight(): boolean {
-        return this.hasCapability('Nightlight');
+        return this.hasCapability('NightLight');
     }
 
     get hasSiren(): boolean {
@@ -784,6 +793,8 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
         catch (e) {
             if (e instanceof SourceUnavailable)
                 this.logger.debug(`${label} snapshot skipped: ${e.message}`);
+            else if (source === 'prebuffer')
+                this.logger.warn(`${label} snapshot failed, trying the next source: ${e}`);
             else
                 this.logger.error(`${label} snapshot failed: ${e}`);
             return false;
@@ -811,7 +822,11 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
         const prebufferId = msos?.find(mso => 'prebuffer' in mso)?.id;
         if (!prebufferId)
             throw new SourceUnavailable('no prebuffer or running Rebroadcast stream');
-        const media = await device.getVideoStream({ id: prebufferId, refresh: false });
+        const media = await device.getVideoStream({ id: prebufferId, refresh: false }).catch(e => {
+            if (String(e?.message ?? e).includes('RequestMediaStreamOptions.refresh === false'))
+                throw new SourceUnavailable('no running Rebroadcast stream');
+            throw e;
+        });
         if (!media)
             throw new Error('No MediaObject received from Scrypted Prebuffer');
         const buffer = await sdk.mediaManager.convertMediaObjectToBuffer(media, 'image/jpeg');
@@ -1209,7 +1224,7 @@ export class ArloCamera extends ArloDeviceBase implements AudioSensor, Battery, 
 
     private async setLed(on: boolean): Promise<void> {
         const arlo = this.provider.arlo;
-        const statusLight = this.hasStatusLight;
+        const statusLight = this.ledProperty === 'idleLedEnable';
         try {
             if (statusLight)
                 await arlo.setStatusLight(this.arloBasestation, this.arloDevice, on);

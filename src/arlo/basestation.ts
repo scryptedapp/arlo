@@ -239,12 +239,15 @@ export class ArloBasestation extends ArloDeviceBase implements DeviceProvider, S
 
     async refreshDevice(): Promise<void> {
         try {
-            this.arloProperties = { ...this.arloProperties, ...await this.provider.getDeviceProperties(this.arloDevice) };
+            const properties = await this.provider.getDeviceProperties(this.arloDevice);
+            this.arloProperties = { ...this.arloProperties, ...properties };
             if (this.hasSiren) {
                 const svss = this.getSvss();
                 svss.arloProperties = this.arloProperties;
-                if (svss.siren)
+                if (svss.siren) {
                     svss.siren.arloProperties = this.arloProperties;
+                    svss.siren.updateState(properties);
+                }
             }
             for (const manifest of [this.getDeviceManifest(), ...this.getBuiltinChildDeviceManifests()])
                 await sdk.deviceManager.onDeviceDiscovered(manifest);

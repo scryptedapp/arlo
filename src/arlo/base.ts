@@ -178,10 +178,4 @@ export class ArloDeviceBase extends ScryptedDeviceBase {
         const capabilities = this.getCapabilities(subCapability, subSubCapability);
         return Array.isArray(capabilities) ? undefined : capabilities[capability];
     }
-
-    protected hasProperty(property: string, subProperty?: string): boolean {
-        if (!this.arloProperties)
-            return false;
-        return subProperty ? property in (this.arloProperties[subProperty] ?? {}) : property in this.arloProperties;
-    }
 }
