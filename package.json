@@ -49,9 +49,9 @@
    },
    "dependencies": {
       "imapflow": "^2.12.4",
-      "mqtt": "^5.17.0",
+      "mqtt": "^5.18.0",
       "multicast-dns": "^7.2.5",
-      "ws": "^8.23.2"
+      "ws": "^8.23.4"
    },
    "devDependencies": {
       "@scrypted/sdk": "^0.5.70",
@@ -65,7 +65,7 @@
    },
    "optionalDependencies": {
       "impers": "0.1.6",
-      "koffi": "3.5.0"
+      "koffi": "3.5.1"
    },
    "overrides": {
       "@rollup/plugin-terser": "^1.1.0",
